@@ -284,6 +284,9 @@ body.visio-ouverte { overflow: hidden; }
 .ag-visite { display: block; width: 100%; text-align: left; border: 0; border-radius: 5px; padding: 2px 4px; font: inherit; font-size: .72rem; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #fff; background: #15803d; }
 .ag-visite.visio { background: #2563eb; }
 .ag-visite.faite { opacity: .65; }
+.ag-visite.demande { background: #fb923c; color: #431407; font-weight: 600; }
+.badge.a-valider, .btn.orange { background: #fb923c; color: #431407; } .btn.orange:hover { background: #f97316; }
+.bandeau-valider { border-left: 5px solid #fb923c; background: #fff7ed; border-radius: 8px; padding: 8px 12px; margin: 8px 0; }
 .ag-visite.annulee { background: #9ca3af; text-decoration: line-through; }
 .ag-liste { list-style: none; padding: 0; margin: 6px 0; }
 .ag-liste li { padding: 6px 0; border-bottom: 1px solid var(--trait); }
@@ -293,6 +296,7 @@ body.visio-ouverte { overflow: hidden; }
 fieldset.choix-groupe { border: 1px solid var(--trait); border-radius: 10px; padding: 8px 14px; margin: 10px 0 4px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 22px; }
 fieldset.choix-groupe legend { font-weight: 600; font-size: .88rem; padding: 0 6px; }
 label.choix { font-weight: 400; margin: 0; display: inline-flex; align-items: center; gap: 6px; }
+label.choix input { width: auto; margin: 0; }
 .visite-eleve { border-left: 5px solid #15803d; }
 @media (max-width: 640px) {
   .ag-case { min-height: 58px; }

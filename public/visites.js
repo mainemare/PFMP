@@ -80,6 +80,7 @@ A.ppSauver = async () => {
 };
 
 /* ---------- Agenda (mois) ---------- */
+const iconeVisite = v => v.statut === 'demande' ? '⏳' : v.statut === 'faite' ? '✅' : v.mode === 'visio' ? '💻' : '🚗';
 function agenda() {
   const [y, m] = S.agMois.split('-').map(Number), decal = (new Date(y, m - 1, 1).getDay() + 6) % 7, nbj = new Date(y, m, 0).getDate();
   const vis = mesVisites().filter(x => x.v.date.startsWith(S.agMois)), auj = today();
@@ -88,17 +89,17 @@ function agenda() {
   for (let j = 1; j <= nbj; j++) {
     const iso = `${S.agMois}-${String(j).padStart(2, '0')}`, du = vis.filter(x => x.v.date === iso), we = (decal + j - 1) % 7 >= 5;
     cases.push(`<div class="ag-case${iso === auj ? ' auj' : ''}${we ? ' we' : ''}"><button type="button" class="ag-jour" data-a="agNouvelle" data-date="${iso}" aria-label="Planifier une visite le ${jourLong(iso)}">${j}</button>
-      ${du.map(({ e, v }) => `<button type="button" class="ag-visite ${v.mode} ${v.statut}" data-a="agOuvrir" data-id="${v.id}" title="${esc(`${v.heure} ${nomEleve(e)} – ${lieuVisite(e, v)}`)}">${v.mode === 'visio' ? '💻' : '🚗'} ${esc(v.heure)} ${esc(e.d.profil.prenom)}</button>`).join('')}</div>`);
+      ${du.map(({ e, v }) => `<button type="button" class="ag-visite ${v.mode} ${v.statut}" data-a="agOuvrir" data-id="${v.id}" title="${esc(`${v.statut === 'demande' ? 'À valider : ' : ''}${v.heure} ${nomEleve(e)} – ${lieuVisite(e, v)}`)}">${iconeVisite(v)} ${esc(v.heure)} ${esc(e.d.profil.prenom)}</button>`).join('')}</div>`);
   }
-  const prochaines = mesVisites().filter(x => x.v.date >= auj && x.v.statut === 'prevue').slice(0, 8);
+  const prochaines = mesVisites().filter(x => x.v.date >= auj && ['prevue', 'demande'].includes(x.v.statut)).slice(0, 8);
   return `<section class="carte"><div class="ag-tete"><button type="button" class="btn mini sec" data-a="agMois" data-d="-1" aria-label="Mois précédent">◀</button>
       <h2>🗓️ ${MOIS[m - 1]} ${y}</h2><button type="button" class="btn mini sec" data-a="agMois" data-d="1" aria-label="Mois suivant">▶</button>
       <button type="button" class="btn mini sec" data-a="agMois" data-d="0">Aujourd’hui</button><span style="flex:1"></span>
       <button type="button" class="btn mini" data-a="agNouvelle">➕ Nouvelle visite</button></div>
     <div class="ag-grille" role="grid"><div class="ag-nom">lun.</div><div class="ag-nom">mar.</div><div class="ag-nom">mer.</div><div class="ag-nom">jeu.</div><div class="ag-nom">ven.</div><div class="ag-nom">sam.</div><div class="ag-nom">dim.</div>${cases.join('')}</div>
-    <p class="petit doux">🚗 sur le terrain · 💻 en visio · touchez un jour pour planifier une visite.</p>
+    <p class="petit doux">🚗 sur le terrain · 💻 en visio · <span class="badge a-valider">⏳ orange</span> rendez-vous demandé, à valider · touchez un jour pour planifier une visite.</p>
     <h3>Prochaines visites</h3>
-    ${prochaines.length ? `<ul class="ag-liste">${prochaines.map(({ e, v }) => `<li><button type="button" class="lien" data-a="agOuvrir" data-id="${v.id}"><b>${esc(jourLong(v.date))} à ${esc(v.heure)}</b> — ${esc(nomEleve(e))} · ${v.mode === 'visio' ? '💻 visio' : '🚗 ' + esc(communeDe(lieuVisite(e, v)) || 'lieu à préciser')}</button></li>`).join('')}</ul>` : '<p class="doux">Aucune visite prévue.</p>'}</section>`;
+    ${prochaines.length ? `<ul class="ag-liste">${prochaines.map(({ e, v }) => `<li><button type="button" class="lien" data-a="agOuvrir" data-id="${v.id}"><b>${esc(jourLong(v.date))} à ${esc(v.heure)}</b> — ${esc(nomEleve(e))} · ${v.mode === 'visio' ? '💻 visio' : '🚗 ' + esc(communeDe(lieuVisite(e, v)) || 'lieu à préciser')}</button>${v.statut === 'demande' ? ' <span class="badge a-valider">⏳ à valider</span>' : ''}</li>`).join('')}</ul>` : '<p class="doux">Aucune visite prévue.</p>'}</section>`;
 }
 A.agMois = el => {
   const d = +el.dataset.d;
@@ -119,7 +120,7 @@ function elevesASuivre() {
   if (!l.length) return `<section class="carte"><h2>👥 Mes élèves en stage</h2>${filtreMoi}<p class="doux">${S.visMoi ? 'Aucun élève ne vous est attribué pour la visite.' : 'Vous n’êtes professeur référent d’aucune classe et aucun élève ne vous est attribué : choisissez l’élève dans « Nouvelle visite ».'}</p></section>`;
   const infos = l.map(e => {
     const dt = datesEleve(e.d), vs = (e.d.prof.visites || []).filter(v => v.profId === S.user.id && v.statut !== 'annulee').sort((a, b) => (a.date + a.heure).localeCompare(b.date + b.heure));
-    const prochaine = vs.find(v => v.statut === 'prevue' && v.date >= today()) || vs[vs.length - 1];
+    const prochaine = vs.find(v => ['prevue', 'demande'].includes(v.statut) && v.date >= today()) || vs[vs.length - 1];
     return { e, dt, vs, ent: entrepriseStage(e.d), cle: (prochaine ? prochaine.date + ' ' + prochaine.heure : '') || (dt ? dt.debut : '') || '9999' };
   });
   const ordre = [...classesVisibles(), { id: '', nom: 'Autres élèves', couleur: '#94a3b8' }];
@@ -131,16 +132,16 @@ function elevesASuivre() {
       ${groupes.length > 1 ? '<button type="button" class="btn mini sec" data-a="visToutes" data-o="1">Tout déplier</button><button type="button" class="btn mini sec" data-a="visToutes" data-o="0">Tout replier</button>' : ''}</div>
     <p class="petit doux">Par classe, dans l’ordre chronologique (date de la visite, sinon début du stage). Cliquez sur le nom d’une classe pour réduire ou afficher son détail. Le professeur référent (ou le DDFPT) attribue chaque élève au professeur qui fera la visite : celui-ci le retrouve alors dans sa page « Visites ».</p>${filtreMoi}
     ${groupes.map(({ c, l: g }) => {
-      const sansVisiteur = g.filter(x => !visiteurDe(x.e)).length, aPlanifier = g.filter(x => !x.vs.length).length, faites = g.filter(x => x.vs.some(v => v.statut === 'faite')).length, p = c.id ? periodeCourante(c) : null;
+      const sansVisiteur = g.filter(x => !visiteurDe(x.e)).length, aPlanifier = g.filter(x => !x.vs.length).length, aValider = g.filter(x => x.vs.some(v => v.statut === 'demande')).length, faites = g.filter(x => x.vs.some(v => v.statut === 'faite')).length, p = c.id ? periodeCourante(c) : null;
       return `<details class="vis-classe" style="--cc:${esc(c.couleur || '#94a3b8')}" ${replies.includes(c.id || '_') ? '' : 'open'}>
         <summary data-a="visRepli" data-cl="${esc(c.id || '_')}"><b>${esc(c.nom)}</b><span class="petit">${g.length} élève(s)${p ? ` · ${esc(p.label || 'Stage')} : ${fmt(p.debut)} → ${fmt(p.fin)}` : ''}</span>
-          ${sansVisiteur ? `<span class="badge" style="background:#7c3aed">${sansVisiteur} sans professeur attribué</span>` : ''}${aPlanifier ? `<span class="badge" style="background:#b45309">${aPlanifier} à planifier</span>` : ''}${faites ? `<span class="badge" style="background:#15803d">${faites} faite(s)</span>` : ''}</summary>
+          ${sansVisiteur ? `<span class="badge" style="background:#7c3aed">${sansVisiteur} sans professeur attribué</span>` : ''}${aPlanifier ? `<span class="badge" style="background:#b45309">${aPlanifier} à planifier</span>` : ''}${aValider ? `<span class="badge a-valider">⏳ ${aValider} à valider</span>` : ''}${faites ? `<span class="badge" style="background:#15803d">${faites} faite(s)</span>` : ''}</summary>
         <div class="table-scroll"><table><tr><th>Date</th><th>Entreprise</th><th>Élève</th><th>Visite par</th><th>Visite</th><th></th></tr>
         ${g.map(({ e, dt, vs, ent }) => `<tr><td class="petit" style="white-space:nowrap">${dt ? `du ${fmt(dt.debut)}<br>au ${fmt(dt.fin)}` : '<span class="doux">non fixé</span>'}</td>
           <td class="petit">${ent ? `<b>${esc(ent.nom)}</b><br>${esc(ent.adresse)}` : '<span class="doux">pas encore d’entreprise</span>'}</td>
           <td><b>${esc(nomEleve(e))}</b></td>
           <td class="petit">${choixVisiteur(e)}</td>
-          <td class="petit">${vs.length ? vs.map(v => `<button type="button" class="lien" data-a="agOuvrir" data-id="${v.id}">${v.statut === 'faite' ? '✅' : v.mode === 'visio' ? '💻' : '🚗'} ${fmt(v.date)} ${esc(v.heure)}</button>`).join('') : '<span class="badge" style="background:#b45309">à planifier</span>'}</td>
+          <td class="petit">${vs.length ? vs.map(v => `<button type="button" class="lien" data-a="agOuvrir" data-id="${v.id}">${iconeVisite(v)} ${fmt(v.date)} ${esc(v.heure)}</button>${v.statut === 'demande' ? '<span class="badge a-valider">à valider</span>' : ''}`).join('') : '<span class="badge" style="background:#b45309">à planifier</span>'}</td>
           <td><button type="button" class="btn mini sec" data-a="agNouvelle" data-eleve="${e.id}" data-date="${dt && dt.debut > today() ? dt.debut : ''}">Planifier</button></td></tr>`).join('')}</table></div></details>`;
     }).join('')}</section>`;
 }
@@ -173,13 +174,14 @@ A.agOuvrir = el => modalVisite(el.dataset.id);
 function modalVisite(id, date, eleveId) {
   const t = id && trouverVisite(id);
   const v = t ? t.v : { id: '', date: date || '', heure: '10:00', mode: 'terrain', lieu: 'entreprise', adresse: '', lien: '', message: '', statut: 'prevue' };
-  const eid = t ? t.e.id : eleveId, fr = (S.perso.frais || {})[v.id] || {};
+  const eid = t ? t.e.id : eleveId, fr = (S.perso.frais || {})[v.id] || {}, dem = v.statut === 'demande';
   const radio = (nom, valeur, actuel, libelle) => `<label class="choix"><input type="radio" name="${nom}" value="${valeur}" data-c="agBascule" ${actuel === valeur ? 'checked' : ''}>${libelle}</label>`;
   modal(`<h2>${t ? '🗓️ Visite de stage' : '🗓️ Nouvelle visite'}</h2>
+    ${dem ? `<div class="bandeau-valider"><b>⏳ Rendez-vous à valider</b>${v.demandeLe ? ` — demande préparée le ${fmtDT(v.demandeLe)}` : ''}<br><span class="petit">Quand le tuteur a répondu, corrigez si besoin la date et l’heure, puis validez : la visite devient ferme et l’élève la voit.</span></div>` : ''}
     <label>Élève<select id="v_eleve" data-c="agEleve">${optionsEleves(eid)}</select></label>
     <p class="petit doux" id="v_info">${infoEntreprise(eid)}</p>
     <div class="deux"><label>Date<input type="date" id="v_date" value="${esc(v.date)}"></label><label>Heure<input type="time" id="v_heure" value="${esc(v.heure)}"></label>
-      <label>État<select id="v_statut"><option value="prevue" ${v.statut === 'prevue' ? 'selected' : ''}>Prévue</option><option value="faite" ${v.statut === 'faite' ? 'selected' : ''}>Effectuée</option><option value="annulee" ${v.statut === 'annulee' ? 'selected' : ''}>Annulée</option></select></label></div>
+      <label>État<select id="v_statut"><option value="demande" ${dem ? 'selected' : ''}>À valider</option><option value="prevue" ${v.statut === 'prevue' ? 'selected' : ''}>Prévue</option><option value="faite" ${v.statut === 'faite' ? 'selected' : ''}>Effectuée</option><option value="annulee" ${v.statut === 'annulee' ? 'selected' : ''}>Annulée</option></select></label></div>
     <fieldset class="choix-groupe"><legend>Type de visite</legend>${radio('v_mode', 'terrain', v.mode, '🚗 Sur le terrain')}${radio('v_mode', 'visio', v.mode, '💻 En visio')}</fieldset>
     <div id="v_terrain" ${v.mode === 'visio' ? 'hidden' : ''}>
       <fieldset class="choix-groupe"><legend>Lieu</legend>${radio('v_lieu', 'entreprise', v.lieu, 'Dans l’entreprise')}${radio('v_lieu', 'autre', v.lieu, 'À une autre adresse')}</fieldset>
@@ -191,11 +193,12 @@ function modalVisite(id, date, eleveId) {
     </div>
     <label id="v_lien_l" ${v.mode === 'visio' ? '' : 'hidden'}>Lien de la visio<input id="v_lien" value="${esc(v.lien)}" placeholder="https://…"></label>
     <label>Message pour l’élève <span class="doux petit">(facultatif, visible par l’élève)</span><input id="v_message" value="${esc(v.message || '')}" placeholder="Prévenir ton tuteur, apporter ton carnet de suivi…"></label>
-    ${blocPrevenir(eid, !t)}
+    ${blocPrevenir(eid, !t || dem)}
     ${v.prevenuLe ? `<p class="petit">📣 Prévenu le ${fmtDT(v.prevenuLe.date)} : ${[v.prevenuLe.tuteur && 'tuteur par e-mail', v.prevenuLe.eleve && 'élève par e-mail'].filter(Boolean).join(', ') || 'aucun e-mail envoyé'}.</p>` : ''}
-    <div class="actions"><button class="btn" data-a="agSauver" data-id="${esc(v.id)}">Enregistrer</button>
+    <div class="actions">${dem ? `<button class="btn" data-a="agSauver" data-st="prevue" data-id="${esc(v.id)}">✅ Valider le rendez-vous</button>` : ''}<button class="btn${dem ? ' sec' : ''}" data-a="agSauver" data-id="${esc(v.id)}">Enregistrer</button>
+      ${t ? '' : '<button class="btn orange" data-a="agSauver" data-st="demande" data-id="">📱 Demander le rendez-vous par SMS</button>'}${dem ? `<button class="btn orange" data-a="agSauver" data-st="demande" data-id="${esc(v.id)}">📱 Renvoyer la demande</button>` : ''}
       ${t ? `<a class="btn sec" href="${esc(itineraire(lieuVisite(t.e, v)))}" target="_blank" rel="noopener" ${v.mode === 'visio' ? 'hidden' : ''}>🧭 Itinéraire</a><button class="btn danger" data-a="agSupprimer" data-id="${v.id}">Supprimer</button>` : ''}</div>
-    <p class="doux petit">L’élève voit la date, l’heure, le lieu (ou le lien de la visio) et votre message.</p>`);
+    <p class="doux petit">${t ? '' : '« Demander le rendez-vous par SMS » place la visite en orange dans votre planning, à valider après la réponse du tuteur ; aucun e-mail ne part. '}L’élève voit la date, l’heure, le lieu (ou le lien de la visio) et votre message${t && !dem ? '' : ', seulement une fois le rendez-vous ferme'}.</p>`);
 }
 C.agEleve = el => { $('#v_info').innerHTML = infoEntreprise(el.value); const t = tuteurDe(S.eleves.find(x => x.id === el.value)); if ($('#v_mtut')) $('#v_mtut').value = t.mail; };
 C.agBascule = () => {
@@ -209,10 +212,12 @@ A.agSauver = async el => {
   const e = S.eleves.find(x => x.id === eid), ent = entrepriseStage(e.d);
   const v = { id: el.dataset.id || uid(), profId: S.user.id, profNom: `${(S.perso.civilite || '')} ${nomComplet(S.user)}`.trim(), date, heure: val('v_heure'), mode,
     lieu: mode === 'terrain' ? lieu : '', adresse: mode === 'terrain' && lieu === 'autre' ? val('v_adresse') : '', lien: mode === 'visio' ? val('v_lien') : '',
-    message: val('v_message'), statut: val('v_statut'), entreprise: ent ? { nom: ent.nom, adresse: ent.adresse } : null, majLe: maintenant() };
+    message: val('v_message'), statut: el.dataset.st || val('v_statut'), entreprise: ent ? { nom: ent.nom, adresse: ent.adresse } : null, majLe: maintenant() };
   if (v.lien && !lienSur(v.lien)) throw new Error('Le lien de la visio doit commencer par https://');
   if (mode === 'terrain' && lieu === 'autre' && !v.adresse) throw new Error('Indiquez l’adresse de la visite.');
+  if (v.statut === 'demande' && !v.heure) throw new Error('Indiquez l’heure proposée au tuteur.');
   const ancien = el.dataset.id && trouverVisite(el.dataset.id);
+  if (v.statut === 'demande') v.demandeLe = maintenant(); else if (ancien && ancien.v.demandeLe) v.demandeLe = ancien.v.demandeLe;
   if (ancien && ancien.e.id !== eid) await mutProf(ancien.e.id, p => { p.visites = (p.visites || []).filter(x => x.id !== v.id); });
   await mutProf(eid, p => { p.visites = (p.visites || []).filter(x => x.id !== v.id); p.visites.push(v); });
   if (mode === 'terrain') {
@@ -222,7 +227,9 @@ A.agSauver = async el => {
   }
   S.agMois = date.slice(0, 7);
   const avertir = v.statut !== 'faite' && ($('#v_ntut') || {}).checked, avertirEl = v.statut !== 'faite' && ($('#v_nel') || {}).checked, mtut = $('#v_mtut') ? val('v_mtut').trim() : '';
-  modal(''); render(); toast('Visite enregistrée : l’élève la voit sur son accueil');
+  modal(''); render();
+  if (v.statut === 'demande') { toast('Rendez-vous ajouté en orange : à valider'); return demanderRdv(e, v); }
+  toast('Visite enregistrée : l’élève la voit sur son accueil');
   if (v.statut !== 'faite') await prevenirVisite(e, v, avertir ? mtut : '', avertirEl);
 };
 A.agSupprimer = async el => {
@@ -276,7 +283,7 @@ function lignesProposees() {
       stage: dt ? `du ${jjmmaa(dt.debut)} au ${jjmmaa(dt.fin)}` : '', entreprise: ent.nom, adresse: v && v.lieu === 'autre' ? `${ent.adresse}\nLieu de la visite : ${v.adresse}`.trim() : ent.adresse,
       dateVisite: v && v.mode === 'terrain' ? jjmmaa(v.date) : '' });
   };
-  mesVisites().filter(x => x.v.statut !== 'annulee' && x.v.date >= today().slice(0, 7) + '-01' || false).forEach(x => ajouter(x.e, x.v.mode === 'terrain' ? x.v : null));
+  mesVisites().filter(x => x.v.statut !== 'annulee' && x.v.date >= today().slice(0, 7) + '-01' || false).forEach(x => ajouter(x.e, x.v.mode === 'terrain' && x.v.statut !== 'demande' ? x.v : null));
   mesEleves().forEach(e => ajouter(e, null));
   return l;
 }
@@ -349,7 +356,7 @@ C.omPhotoSig = async el => { const f = el.files[0]; if (!f) return; await signer
 /* ---------- État de frais ---------- */
 A.frOuvrir = () => {
   const mois = val('fr_mois') || today().slice(0, 7), p = S.perso;
-  const l = mesVisites().filter(x => x.v.mode === 'terrain' && x.v.statut !== 'annulee' && x.v.date.startsWith(mois));
+  const l = mesVisites().filter(x => x.v.mode === 'terrain' && !['annulee', 'demande'].includes(x.v.statut) && x.v.date.startsWith(mois));
   modal(`<h2>🚗 État de frais — ${MOIS[+mois.slice(5) - 1]} ${mois.slice(0, 4)}</h2>
     ${!p.adresse1 || !p.puissance ? '<div class="alerte attention petit">Complétez d’abord « Mes informations » (résidence personnelle, puissance fiscale) en bas de la page Visites.</div>' : ''}
     ${l.length ? `<div class="table-scroll"><table class="om-table"><tr><th>Date</th><th>Élève</th><th>Lieu de stage</th><th>Entreprise</th><th>Départ résidence</th><th>Arrivée lieu</th><th>Départ lieu</th><th>Arrivée résidence</th><th>Péage / parking €</th></tr>
@@ -359,7 +366,7 @@ A.frOuvrir = () => {
           ${['depart', 'arrivee', 'departLieu', 'retour'].map(k => `<td><input type="time" class="fr-${k}" value="${esc(f[k] || '')}"></td>`).join('')}
           <td><input type="number" min="0" step="0.01" class="fr-peage" value="${esc(f.peage || '')}" style="width:80px"></td></tr>`; }).join('')}</table></div>
       <div class="actions"><button class="btn" data-a="frPdf" data-mois="${mois}">⬇️ Éditer l’état de frais (PDF)</button></div>`
-      : '<p class="doux">Aucune visite sur le terrain ce mois-ci (les visites annulées et en visio ne comptent pas).</p>'}
+      : '<p class="doux">Aucune visite sur le terrain ce mois-ci (les visites annulées, à valider ou en visio ne comptent pas).</p>'}
     <p class="doux petit">À joindre : l’ordre de mission signé par le proviseur et la fiche de visite tamponnée par les entreprises.</p>`, true);
 };
 A.frPdf = async el => {
@@ -576,7 +583,23 @@ function texteSmsVisite(e, v, pour) {
   const ann = v.statut === 'annulee', prof = v.profNom || nomComplet(S.user);
   if (pour === 'eleve') return ann ? `Bonjour ${e.d.profil.prenom}, la visite de stage du ${quandVisite(v)} est annulée. ${prof}` : `Bonjour ${e.d.profil.prenom}, je viendrai te voir en stage le ${quandVisite(v)}, ${ouVisite(v)}. Préviens ton tuteur. ${prof}`;
   return ann ? `Bonjour, la visite de stage de ${nomEleve(e)} prévue le ${quandVisite(v)} est annulée. ${prof}, lycée Raymond Queneau.`
-    : `Bonjour, je vous informe de ma visite de stage pour ${nomEleve(e)} le ${quandVisite(v)}, ${ouVisite(v)}. ${prof}, professeur au lycée Raymond Queneau.`;
+    : `Bonjour, je vous ${v.demandeLe ? 'confirme' : 'informe de'} ma visite de stage pour ${nomEleve(e)} le ${quandVisite(v)}, ${ouVisite(v)}. ${prof}, professeur au lycée Raymond Queneau.`;
+}
+// Demande de rendez-vous au tuteur pour le bilan du stage : la visite reste « à valider » (orange) jusqu'à sa réponse.
+function texteDemandeRdv(e, v) {
+  const nom = nomEleve(e), de = /^[aeiouhàâéèêëîïôöûü]/i.test(nom) ? 'd’' : 'de ', prof = v.profNom || nomComplet(S.user);
+  const ou = v.mode === 'visio' ? 'en visio' : v.lieu === 'autre' ? ouVisite(v) : 'dans votre entreprise';
+  return `Bonjour, je suis ${prof}, professeur au lycée Raymond Queneau. Je souhaiterais un rendez-vous avec vous afin de faire le bilan du stage ${de}${nom}. Seriez-vous disponible le ${quandVisite(v)}, ${ou} ? Merci de me confirmer ou de me proposer un autre créneau. Cordialement.`;
+}
+function demanderRdv(e, v) {
+  const tu = tuteurDe(e), telEnt = (entrepriseStage(e.d) || {}).tel || '', mobile = /^(0|\+33)[67]/.test(telEnt.replace(/[^\d+]/g, '')) ? telEnt : '';
+  modal(`<h2>📱 Demander le rendez-vous</h2><p><b>${esc(nomEleve(e))}</b> — ${esc(quandVisite(v))} <span class="badge a-valider">⏳ à valider</span></p>
+    <p class="doux petit">Le bouton ouvre l’application SMS de votre téléphone avec le message déjà rédigé : vous n’avez plus qu’à l’envoyer. Sur ordinateur, copiez le texte.</p>
+    <div class="sms-bloc"><label>Tuteur${tu.nom ? ` (${esc(tu.nom)})` : ''} — numéro de portable<input id="sms_tut" type="tel" value="${esc(tu.tel || mobile)}" placeholder="06 12 34 56 78"></label>
+      <label>Message<textarea id="sms_txt_tut" rows="6">${esc(texteDemandeRdv(e, v))}</textarea></label>
+      <div class="actions"><button class="btn" data-a="smsOuvrir" data-p="tut">📱 Ouvrir le SMS</button><button class="btn sec" data-a="smsCopier" data-p="tut">📋 Copier</button></div></div>
+    <p class="petit">Quand le tuteur a répondu, touchez la visite orange dans le planning, puis « ✅ Valider le rendez-vous ».</p>
+    <div class="actions"><button class="btn sec" data-a="fermerModal">Terminé</button></div>`);
 }
 async function prevenirVisite(e, v, mailTuteur, eleve) {
   let r = null, err = '';
