@@ -40,7 +40,7 @@ const peutAttribuer = e => S.user.role === 'ddfpt' || referentsDe(classeDe(e.d))
 function entrepriseStage(d) {
   for (const s of ['convention', 'protocole', 'rdv']) {
     const x = d.demandes.liste.find(y => y.statut === s); if (!x) continue;
-    const e = S.entreprises.find(z => z.id === x.entrepriseId) || {};
+    const e = S.entreprises.find(z => z.id === idEnt(x.entrepriseId)) || {};
     return { nom: x.nom || e.nom || '', adresse: x.adresse || e.adresse || '', tel: x.tel || e.tel || '' };
   }
   return null;

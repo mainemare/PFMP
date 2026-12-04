@@ -476,7 +476,7 @@ function entreprisesSelectionnees() {
     if (f.classe && d.profil.classeId !== f.classe) continue;
     for (const x of d.demandes.liste) {
       if (f.statut && x.statut !== f.statut) continue;
-      const e = x.entrepriseId && S.entreprises.find(b => b.id === x.entrepriseId);
+      const e = ficheDemande(x);
       const secteur = (e && e.secteur) || x.secteur || '';
       if (f.secteur && secteur !== f.secteur) continue;
       if (!e || e.lat == null) { horsCarte.push({ el, x }); continue; }
@@ -501,12 +501,12 @@ function vueCarteProf() {
       <label style="align-self:center"><input type="checkbox" data-c="filtreCarte" data-k="toutes" ${f.toutes ? 'checked' : ''}>Afficher aussi les autres entreprises de la base</label>
     </div>
     <p style="margin:12px 0 8px"><b>${liste.length}</b> entreprise(s) sur la carte, pour <b>${nbDemandes}</b> demande(s) d’élèves.
-      ${horsCarte.length ? `<span class="doux petit">${horsCarte.length} demande(s) ne peuvent pas être placées (entreprise ajoutée par l’élève ou adresse non localisée).</span>` : ''}</p>
+      ${horsCarte.length ? `<span class="doux petit">${horsCarte.length} demande(s) ne sont pas encore placées : corrigez-les sous la carte.</span>` : ''}</p>
     <div id="carteProf" class="carte-map grande" role="region" aria-label="Carte des entreprises sélectionnées par les élèves"><p class="doux" style="padding:12px">Chargement de la carte…</p></div>
     <div class="legende petit">${Object.entries(STATUTS).filter(([k]) => parStatut[k]).map(([k, [l, c]]) => `<span><i class="pt" style="background:${c}"></i>${l} (${parStatut[k]})</span>`).join('')}
       ${f.toutes ? '<span><i class="pt" style="background:#94a3b8"></i>Autres entreprises de la base</span>' : ''}
       <span class="doux">Le chiffre = nombre d’élèves ; la couleur = la demande la plus avancée.</span></div></section>
-  ${horsCarte.length ? `<section class="carte"><h3>Demandes hors carte</h3>${horsCarte.map(({ el, x }) => `<p class="petit">• <b>${esc(x.nom)}</b> — ${esc(nomEleve(el))} · ${(STATUTS[x.statut] || STATUTS.a_appeler)[0]} <button class="lien" style="display:inline" data-a="ouvrir" data-id="${el.id}" data-o="suivi">ouvrir le dossier</button></p>`).join('')}</section>` : ''}`;
+  ${horsCarte.length ? `<section class="carte"><h3>Demandes hors carte</h3><p class="petit doux">« Placer sur la carte » permet de corriger l’adresse, de relier la demande à la fiche de la base ou de poser le repère à la main.</p>${horsCarte.map(({ el, x }) => `<p class="petit">• <b>${esc(x.nom)}</b> — ${esc(nomEleve(el))} · ${(STATUTS[x.statut] || STATUTS.a_appeler)[0]}<br><span class="doux">${esc(adresseDemande(x) || 'adresse non renseignée')} · ${ficheDemande(x) ? 'adresse non localisée' : 'non reliée à une fiche de la base'}</span><br><button class="btn mini" data-a="placerEnt" data-e="${el.id}" data-d="${x.id}">📍 Placer sur la carte</button> <button class="lien" style="display:inline" data-a="ouvrir" data-id="${el.id}" data-o="suivi">ouvrir le dossier</button></p>`).join('')}</section>` : ''}`;
 }
 C.filtreCarte = el => { if (el.dataset.k === 'secteur') choisirSecteur(el.value); else S.fc[el.dataset.k] = el.type === 'checkbox' ? el.checked : el.value; render(); };
 
@@ -532,7 +532,7 @@ async function afficherCarteProf() {
     const e = g.e, [, couleur] = STATUTS[g.meilleur] || STATUTS.a_appeler, n = g.eleves.length;
     const taille = Math.min(22 + 4 * (n - 1), 40);
     L.marker([e.lat, e.lon], { icon: L.divIcon({ className: '', html: `<span class="pin" style="background:${couleur};width:${taille}px;height:${taille}px">${n}</span>`, iconSize: [taille, taille], iconAnchor: [taille / 2, taille / 2] }) })
-      .bindPopup(`<b>${esc(e.nom)}</b>${e.secteur ? `<br><i>${esc(e.secteur)}</i>` : ''}<br>${esc(e.adresse)}${e.tel ? `<br>☎ ${esc(e.tel)}` : ''}
+      .bindPopup(`<b>${esc(e.nom)}</b>${e.secteur ? `<br><i>${esc(e.secteur)}</i>` : ''}<br>${esc(e.adresse)}${e.tel ? `<br>☎ ${esc(e.tel)}` : ''}<br><button type="button" class="lien" data-a="placerEnt" data-ent="${e.id}">📍 Corriger l’adresse ou l’emplacement</button>
         <div class="popup-eleves">${g.eleves.map(({ el, x }) => { const [l, c] = STATUTS[x.statut] || STATUTS.a_appeler; const cl = classeDe(el.d);
           return `<div><span class="badge" style="background:${c}">${l}</span> <b>${esc(nomEleve(el))}</b>${cl ? ` <span class="doux">(${esc(cl.nom)})</span>` : ''}
             <button type="button" class="lien" style="display:inline" data-a="ouvrir" data-id="${el.id}" data-o="suivi">dossier</button></div>`; }).join('')}</div>`, { maxWidth: 320 })
@@ -862,4 +862,83 @@ A.suiviSup = async el => {
   if (!confirm('Supprimer ce commentaire de suivi ?')) return;
   await mutSuivi(eleveOuvert(), l => { const i = l.findIndex(n => n.id === el.dataset.id); if (i >= 0) l.splice(i, 1); });
   render(); toast('Commentaire supprimé');
+};
+
+/* ---------- Corriger l'adresse d'une entreprise et la placer sur la carte ----------
+ * Une demande est « hors carte » si elle n'est reliée à aucune fiche de la base, ou si la fiche n'est pas localisée.
+ * La fenêtre relie la demande à une fiche (existante ou créée) et enregistre l'adresse et la position, cherchées ou posées à la main. */
+const ficheDemande = x => (x.entrepriseId && S.entreprises.find(b => b.id === idEnt(x.entrepriseId))) || null;
+const adresseDemande = x => x.adresse || ((x.protocole || {}).ent || {}).adresse || (ficheDemande(x) || {}).adresse || '';
+let cartePl = null;   // { L, map, pin }
+A.placerEnt = async el => {
+  const e = el.dataset.e && S.eleves.find(y => y.id === el.dataset.e), x = e && e.d.demandes.liste.find(d => d.id === el.dataset.d);
+  const fiche = x ? ficheDemande(x) : S.entreprises.find(b => b.id === el.dataset.ent);
+  if (!x && !fiche) throw new Error('Entreprise introuvable : rechargez la page.');
+  // Demande non reliée : la fiche de même nom est proposée d'office (modifiable).
+  const memes = fiche ? [] : S.entreprises.filter(b => normaliserNom(b.nom) === normaliserNom(x.nom)), propose = memes.length === 1 ? memes[0] : null;
+  const o = fiche || propose || { adresse: adresseDemande(x), lat: null, lon: null };
+  modal(`<h2>📍 ${esc(fiche ? fiche.nom : x.nom)}</h2>${x ? `<p class="petit doux">Demande de ${esc(nomEleve(e))}${adresseDemande(x) ? ` · adresse indiquée : ${esc(adresseDemande(x))}` : ''}</p>` : ''}
+    ${fiche ? '' : `<label>Fiche de la base <span class="doux petit">(laissez vide pour créer la fiche « ${esc(x.nom)} »)</span>
+      <input id="pl_fiche" list="dl_placer" data-c="plFiche" value="${propose ? esc(libelleEnt(propose)) : ''}" placeholder="Chercher par le nom ou la commune…" autocomplete="off"></label>
+      <datalist id="dl_placer">${S.entreprises.map(b => `<option value="${esc(libelleEnt(b))}">`).join('')}</datalist>`}
+    <div style="font-weight:600;font-size:.88rem">Adresse</div>${champGeo('pl', o.adresse || (x ? adresseDemande(x) : ''), o.lat, o.lon)}
+    <p class="petit" style="margin:10px 0 6px">Adresse introuvable ou repère mal placé ? <b>Cliquez sur la carte</b> (ou déplacez le repère) à l’endroit exact.</p>
+    <div id="cartePlacer" class="carte-map" style="height:300px"></div>
+    <div class="actions"><button class="btn" data-a="placerSauver" data-e="${e ? e.id : ''}" data-d="${x ? x.id : ''}" data-ent="${fiche ? fiche.id : ''}">Enregistrer</button><button class="btn sec" data-a="fermerModal">Annuler</button></div>`, true);
+  const zone = $('#cartePlacer'); let L;
+  try { L = await chargerLeaflet(); } catch (err) { zone.innerHTML = `<p class="doux" style="padding:12px">${esc(err.message)}</p>`; return; }
+  if (!document.body.contains(zone)) return;
+  const map = L.map(zone).setView([49.6175, 0.7536], 10);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; contributeurs <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(map);
+  cartePl = { L, map, pin: null };
+  map.on('click', ev => plPosition(ev.latlng));
+  plMontrer();
+};
+// Position posée à la main : l'adresse écrite est gardée telle quelle.
+function plPosition(p) {
+  $('#pl_lat').value = p.lat.toFixed(6); $('#pl_lon').value = p.lng.toFixed(6);
+  $('#pl_etat').textContent = '✔ Position placée à la main sur la carte'; plMontrer(true);
+}
+// Met le repère à la position des champs (ou le retire si l'adresse n'est plus localisée).
+function plMontrer(garderVue) {
+  if (!cartePl || !$('#cartePlacer')) return;
+  const { L, map } = cartePl, { lat, lon } = lireGeo('pl');
+  if (lat == null) { if (cartePl.pin) { cartePl.pin.remove(); cartePl.pin = null; } return; }
+  if (!cartePl.pin) {
+    cartePl.pin = L.marker([lat, lon], { draggable: true, icon: L.divIcon({ className: '', html: '<span class="pin" style="background:#dc2626;width:26px;height:26px">●</span>', iconSize: [26, 26], iconAnchor: [13, 13] }) }).addTo(map);
+    cartePl.pin.on('dragend', () => plPosition(cartePl.pin.getLatLng()));
+  } else cartePl.pin.setLatLng([lat, lon]);
+  if (!garderVue) map.setView([lat, lon], 15);
+}
+{ const choix = A.geoChoix; A.geoChoix = el => { choix(el); if (el.dataset.p === 'pl') plMontrer(); }; }
+const ficheSaisie = () => { const s = val('pl_fiche'); return s ? S.entreprises.find(b => libelleEnt(b) === s) || null : null; };
+C.plFiche = () => {
+  const b = ficheSaisie(); if (!b) return;
+  $('#pl_adr').value = b.adresse || ''; $('#pl_lat').value = b.lat ?? ''; $('#pl_lon').value = b.lon ?? '';
+  $('#pl_etat').textContent = b.lat != null ? '✔ Localisée' : 'Fiche non localisée : cliquez sur « Localiser » ou sur la carte.'; plMontrer();
+};
+A.placerSauver = async el => {
+  const e = el.dataset.e && S.eleves.find(y => y.id === el.dataset.e), x = e && e.d.demandes.liste.find(d => d.id === el.dataset.d), geo = lireGeo('pl');
+  if (!el.dataset.ent && val('pl_fiche') && !ficheSaisie()) throw new Error('Choisissez la fiche dans la liste, ou videz le champ pour en créer une.');
+  if (geo.lat == null) throw new Error('Cliquez sur « Localiser » et choisissez l’adresse, ou cliquez sur la carte pour placer l’entreprise.');
+  const ancienne = el.dataset.ent ? S.entreprises.find(b => b.id === el.dataset.ent) : ficheSaisie();
+  const id = ancienne ? ancienne.id : uid();
+  const change = !ancienne || ancienne.adresse !== geo.adresse || ancienne.lat !== geo.lat || ancienne.lon !== geo.lon;
+  if (change) await mutCommun('entreprises', l => {
+    let b = l.find(y => y.id === id);
+    if (!b) { if (ancienne) throw new Error('Cette fiche a été supprimée de la base : rechargez la page.'); b = { id, nom: x.nom, secteur: x.secteur || '', tel: x.tel || '', email: x.email || '', contact: x.contact || '', notes: `Ajoutée par ${nomComplet(S.user)}` }; l.push(b); }
+    Object.assign(b, geo, { precision: 'adresse' });
+  });
+  // Les demandes reliées qui reprenaient l'ancienne adresse (visites, ordre de mission) suivent la correction.
+  const suit = d => x && d.id === x.id || (idEnt(d.entrepriseId) === id && (!d.adresse || (ancienne && d.adresse === ancienne.adresse)));
+  for (const y of S.eleves) {
+    if (!y.d.demandes.liste.some(d => suit(d) && (idEnt(d.entrepriseId) !== id || d.adresse !== geo.adresse))) continue;
+    const k = `eleve/${y.id}/demandes`, dem = Object.assign(DEF.demandes(), (await getDoc(k)) || {});
+    for (const d of dem.liste) if (suit(d)) { d.entrepriseId = id; if (geo.adresse) d.adresse = geo.adresse; }
+    await putDoc(k, dem); y.d.demandes = dem;
+  }
+  // La proposition en attente de l'élève est réglée : la demande a maintenant sa fiche.
+  const prop = x && (S.propositionsEnt || []).find(p => p.demandeId === x.id);
+  if (prop) await retirerProposition(prop.id, null);
+  modal(''); render(); toast('Entreprise placée sur la carte');
 };
