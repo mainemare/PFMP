@@ -651,10 +651,113 @@ function routesMission(route, b, user) {
   return ko(404, 'introuvable');
 }
 
+/* ---------- Rendez-vous de bilan : le tuteur choisit un creneau avec un lien ----------
+ * Les creneaux proposes sont dans la visite (statut « demande »). L'identifiant du lien est range a part, sous rdv/<id> :
+ * l'eleve peut lire sa visite, il ne doit pas pouvoir repondre a la place du tuteur. Le lien ne sert que tant que la
+ * visite est a valider et qu'un creneau est a venir. */
+function dateHeureFr(date, heure) {
+  const J = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'], M = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+  const d = new Date(date + 'T12:00:00');
+  return J[d.getDay()] + ' ' + d.getDate() + ' ' + M[d.getMonth()] + ' ' + d.getFullYear() + (heure ? ' à ' + heure.replace(':', ' h ') : '');
+}
+function infosVisite(eleveId, v) {
+  const profil = JSON.parse(getDoc('eleve/' + eleveId + '/profil')) || {}, compte = comptes().find(u => u.id === eleveId) || {}, ent = v.entreprise || {};
+  const prenom = profil.prenom || compte.prenom || '';
+  return { compte: compte, prenom: prenom, nomEl: (prenom + ' ' + (profil.nom || compte.nom || '')).trim(), cl: lesClasses().find(c => c.id === (profil.classeId || compte.classeId)),
+    lycee: (JSON.parse(getDoc('commun/etablissement')) || {}).nom || 'Lycée Raymond Queneau',
+    ou: v.mode === 'visio' ? 'En visioconférence' + (v.lien ? ' : ' + v.lien : ' (le lien sera communiqué)')
+      : v.lieu === 'autre' ? 'Lieu : ' + v.adresse : "Dans l'entreprise" + (ent.nom ? ' ' + ent.nom : '') + (ent.adresse ? ' (' + ent.adresse + ')' : '') };
+}
+// Creneaux encore possibles : a venir, et pas deja pris par une autre visite du meme professeur.
+function creneauxLibres(v) {
+  const l = (Array.isArray(v.creneaux) && v.creneaux.length ? v.creneaux : [{ date: v.date, heure: v.heure }])
+    .filter(c => c && /^\d{4}-\d{2}-\d{2}$/.test(c.date) && /^\d{2}:\d{2}$/.test(c.heure) && new Date(c.date + 'T' + c.heure + ':00').getTime() > Date.now());
+  const pris = {};
+  if (l.length) table().m.forEach((x, cle) => {
+    if (!/^eleve\/[a-f0-9]{12}\/prof$/.test(cle) || !x.texte || x.texte.indexOf(v.profId) < 0) return;
+    ((JSON.parse(x.texte) || {}).visites || []).forEach(o => { if (o.profId === v.profId && o.statut === 'prevue' && o.id !== v.id) pris[o.date + ' ' + o.heure] = true; });
+  });
+  return l.filter(c => !pris[c.date + ' ' + c.heure]).map(c => ({ date: c.date, heure: c.heure }));
+}
+// Professeur : cree (ou retrouve) le lien de la visite a valider et, si une adresse est donnee, l'envoie au tuteur.
+function creerRdv(b, user, estProf) {
+  if (!estProf) return ko(403, 'interdit');
+  const eleveId = String(b.eleveId || ''), vid = String(b.visiteId || ''), mt = String(b.emailTuteur || '').trim().toLowerCase();
+  if (!/^[a-f0-9]{12}$/.test(eleveId) || !voitEleve(user, eleveId)) return ko(403, 'interdit');
+  if (mt && !emailValide(mt)) return ko(400, 'email_invalide');
+  const lire = () => { const p = JSON.parse(getDoc('eleve/' + eleveId + '/prof')) || {}; return { p: p, v: (p.visites || []).find(x => x.id === vid) }; };
+  const o = lire(), v = o.v;
+  if (!v) return ko(404, 'introuvable');
+  if (v.statut !== 'demande') return ko(409, 'deja_choisi');
+  const libres = creneauxLibres(v);
+  if (!libres.length) return ko(409, 'creneaux_passes');
+  // Un seul lien par visite ; les liens perimes sont supprimes au passage.
+  let id = null; const perimes = [];
+  table().m.forEach((x, cle) => {
+    if (cle.indexOf('rdv/') !== 0 || !x.texte || x.texte === 'null') return;
+    const r = JSON.parse(x.texte);
+    if (r.eleveId === eleveId && r.visiteId === vid) id = cle.slice(4); else if (r.expire < Date.now()) perimes.push(cle);
+  });
+  perimes.forEach(cle => supprimerDocs(cle));
+  id = id || hasard(16);
+  const fin = Math.max.apply(null, libres.map(c => new Date(c.date + 'T12:00:00').getTime()));
+  setDoc('rdv/' + id, JSON.stringify({ eleveId: eleveId, visiteId: vid, expire: fin + 30 * 864e5 }));
+  if (!mt) return ok({ id: id, tuteur: false });
+  if (trop('visite|' + user.id, 40)) return ko(429, 'trop_essais');
+  compter('visite|' + user.id);
+  const inf = infosVisite(eleveId, v), prof = v.profNom || (user.prenom + ' ' + user.nom);
+  try {
+    MailApp.sendEmail(Object.assign({ to: mt, name: prof + ' - ' + inf.lycee, subject: 'Rendez-vous pour le bilan de stage de ' + inf.nomEl,
+      body: 'Bonjour,\n\nJe souhaite vous rencontrer afin de faire le bilan du stage de ' + inf.nomEl + (inf.cl ? ', élève de ' + inf.cl.nom + ',' : '') + ' que vous accueillez.\n\n'
+        + (libres.length > 1 ? 'Je vous propose ces dates :\n' : 'Je vous propose cette date :\n') + libres.map(c => '  - ' + dateHeureFr(c.date, c.heure)).join('\n') + '\n\n  ' + inf.ou
+        + '\n\nPour choisir et valider le rendez-vous, ouvrez ce lien :\n' + urlSite() + 'rendez-vous.html#' + id
+        + '\n\nSi aucune date ne vous convient, vous pourrez l\'indiquer sur la même page.' + (user.email ? ' Vous pouvez aussi répondre à ce message.' : '')
+        + '\n\nCordialement,\n' + prof + '\nProfesseur - ' + inf.lycee + '\n\n(Message envoyé par l\'application Suivi des stages du lycée.)' }, user.email ? { replyTo: user.email } : {}));
+  } catch (err) { console.error('Envoi du rendez-vous impossible : ' + (err && err.message)); return ko(502, 'envoi_impossible'); }
+  v.demandeMail = { date: new Date().toISOString(), a: mt }; setDoc('eleve/' + eleveId + '/prof', JSON.stringify(o.p));
+  return ok({ id: id, tuteur: true });
+}
+// Tuteur : routes ouvertes par le lien (sans compte).
+function routesRdvPublic(route, b) {
+  const id = String(b.id || ''), r = /^[a-f0-9]{16}$/.test(id) ? JSON.parse(getDoc('rdv/' + id)) : null;
+  if (!r) return ko(410, 'lien_expire');
+  const kp = 'eleve/' + r.eleveId + '/prof', p = JSON.parse(getDoc(kp)) || {}, v = (p.visites || []).find(x => x.id === r.visiteId);
+  if (!v || v.statut === 'annulee') return ko(410, 'lien_expire');
+  const inf = infosVisite(r.eleveId, v);
+  const vue = () => ({ eleve: inf.nomEl, prof: v.profNom || '', lycee: inf.lycee, ou: inf.ou, choisi: v.statut === 'demande' ? null : { date: v.date, heure: v.heure },
+    creneaux: v.statut === 'demande' ? creneauxLibres(v) : [] });
+  if (route === 'POST /api/public/rdv/lire') return ok(vue());
+  if (v.statut !== 'demande') return ko(409, 'deja_choisi');
+  if (trop('rdv|' + id, 10)) return ko(429, 'trop_essais');
+  compter('rdv|' + id);
+  const compteProf = comptes().find(u => u.id === v.profId) || {};
+  // La reponse est enregistree avant les e-mails : une panne de messagerie ne la fait pas perdre.
+  const envoyer = (to, sujet, corps) => { if (!to) return; try { MailApp.sendEmail({ to: to, name: 'Suivi des stages - ' + inf.lycee, subject: sujet, body: corps }); } catch (err) { console.error('Avis de rendez-vous non envoye : ' + (err && err.message)); } };
+  if (route === 'POST /api/public/rdv/choisir') {
+    const c = creneauxLibres(v).find(x => x.date === b.date && x.heure === b.heure);
+    if (!c) return ko(409, 'creneau_pris');
+    v.date = c.date; v.heure = c.heure; v.statut = 'prevue'; v.choisiLe = v.majLe = new Date().toISOString(); delete v.creneaux; delete v.autreCreneau;
+    setDoc(kp, JSON.stringify(p));
+    const quand = dateHeureFr(v.date, v.heure);
+    envoyer(compteProf.email, 'Rendez-vous validé : ' + inf.nomEl + ' - ' + quand, 'Bonjour,\n\nLe tuteur de ' + inf.nomEl + ' a choisi le rendez-vous du ' + quand + '.\n' + inf.ou + '\n\nIl est inscrit dans votre planning (page Visites).\n' + urlSite());
+    if (v.avertirEleve) envoyer(inf.compte.email, 'Visite de stage - ' + quand, 'Bonjour ' + inf.prenom + ',\n\nTon professeur fera le bilan de ton stage avec ton tuteur :\n\n  Date : ' + quand + '\n  ' + inf.ou + (v.message ? '\n  Message : ' + v.message : '')
+      + '\n\n' + (v.profNom || '') + '\n\n(Message envoyé par l\'application Suivi des stages : tu retrouves la visite sur ton accueil.)');
+    return ok(vue());
+  }
+  if (route === 'POST /api/public/rdv/autre') {
+    const msg = String(b.message || '').trim().slice(0, 300);
+    if (!msg) return ko(400, 'invalide');
+    v.autreCreneau = { date: new Date().toISOString(), message: msg }; setDoc(kp, JSON.stringify(p));
+    envoyer(compteProf.email, 'Rendez-vous à revoir : ' + inf.nomEl, 'Bonjour,\n\nAucune des dates proposées ne convient au tuteur de ' + inf.nomEl + '. Son message :\n\n' + msg + '\n\nProposez-lui d\'autres dates depuis la page Visites.\n' + urlSite());
+    return ok({ ok: true });
+  }
+  return ko(404, 'introuvable');
+}
+
 /* ---------- Routes (memes chemins que server.js) ---------- */
 function traiter(req) {
   const m = String(req.m || 'GET'), chemin = String(req.p || ''), b = req.b || {}, route = m + ' ' + chemin;
-  const ecriture = m !== 'GET' && ['POST /api/connexion', 'POST /api/protocole/envoyer', 'POST /api/convention/lire', 'POST /api/fichier/lire', 'POST /api/journal/photo/lire', 'POST /api/protosig/etat', 'POST /api/protosig/lire'].indexOf(route) < 0;
+  const ecriture = m !== 'GET' && ['POST /api/connexion', 'POST /api/protocole/envoyer', 'POST /api/convention/lire', 'POST /api/fichier/lire', 'POST /api/journal/photo/lire', 'POST /api/protosig/etat', 'POST /api/protosig/lire', 'POST /api/public/rdv/lire'].indexOf(route) < 0;
   let verrou = null;
   if (ecriture) { verrou = LockService.getScriptLock(); verrou.waitLock(20000); }
   try { return router(m, chemin, route, b, req.t); }
@@ -665,6 +768,9 @@ function router(m, chemin, route, b, jeton) {
   const c = config();
   if (route === 'GET /api/public/classes') return ok(JSON.parse(getDoc('commun/classes')));
   if (route === 'GET /api/public/info') return ok({ codeEleveRequis: true });
+
+  // Choix d'un rendez-vous de bilan par le tuteur (lien recu par SMS ou e-mail, sans compte)
+  if (chemin.indexOf('/api/public/rdv/') === 0) return routesRdvPublic(route, b);
 
   // Offres de stage deposees par les entreprises (lien public avec code) : elles attendent la validation d'un professeur ou du DDFPT.
   if (route === 'GET /api/public/secteurs') {
@@ -864,6 +970,7 @@ function router(m, chemin, route, b, jeton) {
     return ok({ ok: true, destinataire: avecMail.map(u => u.prenom + ' ' + u.nom).join(', ') });
   }
   if (route === 'POST /api/deconnexion') return ok({ ok: true });
+  if (route === 'POST /api/rdv/creer') return creerRdv(b, user, estProf);
   // Visite de stage planifiee : e-mail au tuteur (adresse saisie par le professeur, reprise du protocole) et a l'eleve
   // (adresse facultative de son compte, jamais montree au professeur). Le texte est compose ici a partir de la visite
   // enregistree : le navigateur ne peut pas faire envoyer un message quelconque au nom du lycee.
@@ -877,15 +984,8 @@ function router(m, chemin, route, b, jeton) {
     if (!v) return ko(404, 'introuvable');
     const mt = String(b.emailTuteur || '').trim().toLowerCase();
     if (mt && !emailValide(mt)) return ko(400, 'email_invalide');
-    const profil = JSON.parse(getDoc('eleve/' + eleveId + '/profil')) || {}, compte = comptes().find(u => u.id === eleveId) || {};
-    const prenom = profil.prenom || compte.prenom || '', nomEl = (prenom + ' ' + (profil.nom || compte.nom || '')).trim();
-    const cl = lesClasses().find(c => c.id === (profil.classeId || compte.classeId));
-    const lycee = (JSON.parse(getDoc('commun/etablissement')) || {}).nom || 'Lycée Raymond Queneau';
-    const J = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'], M = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
-    const d = new Date(v.date + 'T12:00:00'), quand = J[d.getDay()] + ' ' + d.getDate() + ' ' + M[d.getMonth()] + ' ' + d.getFullYear() + (v.heure ? ' à ' + v.heure.replace(':', ' h ') : '');
-    const ent = v.entreprise || {}, annule = v.statut === 'annulee', prof = v.profNom || (user.prenom + ' ' + user.nom);
-    const ou = v.mode === 'visio' ? 'En visioconférence' + (v.lien ? ' : ' + v.lien : ' (le lien sera communiqué)')
-      : v.lieu === 'autre' ? 'Lieu : ' + v.adresse : "Dans l'entreprise" + (ent.nom ? ' ' + ent.nom : '') + (ent.adresse ? ' (' + ent.adresse + ')' : '');
+    const inf = infosVisite(eleveId, v), compte = inf.compte, prenom = inf.prenom, nomEl = inf.nomEl, cl = inf.cl, lycee = inf.lycee, ou = inf.ou;
+    const quand = dateHeureFr(v.date, v.heure), annule = v.statut === 'annulee', prof = v.profNom || (user.prenom + ' ' + user.nom);
     const contact = user.email ? 'Pour toute question ou en cas d\'empêchement, vous pouvez me répondre directement à ce message (' + user.email + ').' : "En cas d'empêchement, merci de contacter le lycée.";
     const sujet = (annule ? 'ANNULÉE - ' : '') + 'Visite de stage de ' + nomEl + ' - ' + quand;
     const res = { tuteur: false, eleve: b.eleve ? (compte.email ? false : 'sans_email') : null };

@@ -286,6 +286,12 @@ body.visio-ouverte { overflow: hidden; }
 .ag-visite.faite { opacity: .65; }
 .ag-visite.demande { background: #fb923c; color: #431407; font-weight: 600; }
 .badge.a-valider, .btn.orange { background: #fb923c; color: #431407; } .btn.orange:hover { background: #f97316; }
+.creneaux-prof { padding: 8px 12px 10px; margin: 10px 0; border: 1px solid #fdba74; background: #fffaf5; } .creneaux-prof legend { font-weight: 600; font-size: .88rem; padding: 0 6px; } .creneaux-prof p { margin: 0 0 6px; }
+.creneau-ligne { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; } .creneau-ligne input { margin: 0; min-width: 0; } .creneau-ligne .cr-h { max-width: 130px; }
+.page-rdv { max-width: 560px; } .rdv-date { font-size: 1.3rem; font-weight: 700; color: #15803d; }
+fieldset.creneaux { border: 0; padding: 0; margin: 14px 0; } fieldset.creneaux legend { font-weight: 700; margin-bottom: 8px; padding: 0; }
+label.creneau { display: flex; gap: 12px; align-items: center; margin: 0 0 8px; padding: 14px; border: 2px solid var(--trait); border-radius: 12px; background: #fff; cursor: pointer; font-size: 1.05rem; }
+label.creneau input { width: 20px; height: 20px; margin: 0; flex: none; } label.creneau:has(input:checked) { border-color: #16a34a; background: #f0fdf4; }
 .bandeau-valider { border-left: 5px solid #fb923c; background: #fff7ed; border-radius: 8px; padding: 8px 12px; margin: 8px 0; }
 .ag-visite.annulee { background: #9ca3af; text-decoration: line-through; }
 .ag-liste { list-style: none; padding: 0; margin: 6px 0; }

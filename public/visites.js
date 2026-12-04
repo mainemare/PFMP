@@ -80,18 +80,32 @@ A.ppSauver = async () => {
 };
 
 /* ---------- Agenda (mois) ---------- */
+// Dates proposées au tuteur : la visite apparaît en orange à chacune d'elles jusqu'à sa réponse.
+const creneauxDe = v => v.statut === 'demande' && v.creneaux && v.creneaux.length ? v.creneaux : [{ date: v.date, heure: v.heure }];
+const derniereDate = v => creneauxDe(v).map(c => c.date).sort().pop();
+const avisValider = v => v.statut !== 'demande' ? '' : (creneauxDe(v).length > 1 ? ` <span class="petit">(${creneauxDe(v).length} dates proposées)</span>` : '')
+  + (v.autreCreneau ? ' <span class="badge" style="background:#b91c1c">💬 autre date demandée</span>' : ' <span class="badge a-valider">⏳ à valider</span>');
+// Réponses des tuteurs arrivées pendant que la page est ouverte.
+async function majDemandes() {
+  let change = false;
+  for (const e of S.eleves.filter(x => (x.d.prof.visites || []).some(v => v.statut === 'demande' && v.profId === S.user.id))) {
+    const p = Object.assign(DEF.prof(), await getDoc(`eleve/${e.id}/prof`) || {});
+    if (JSON.stringify(p.visites) !== JSON.stringify(e.d.prof.visites)) { e.d.prof = p; change = true; }
+  }
+  if (change && S.vue === 'visites' && !$('#modal').innerHTML && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) { render(); toast('Planning mis à jour : un tuteur a répondu'); }
+}
 const iconeVisite = v => v.statut === 'demande' ? '⏳' : v.statut === 'faite' ? '✅' : v.mode === 'visio' ? '💻' : '🚗';
 function agenda() {
   const [y, m] = S.agMois.split('-').map(Number), decal = (new Date(y, m - 1, 1).getDay() + 6) % 7, nbj = new Date(y, m, 0).getDate();
-  const vis = mesVisites().filter(x => x.v.date.startsWith(S.agMois)), auj = today();
+  const vis = mesVisites().flatMap(x => creneauxDe(x.v).map(c => ({ ...x, c }))).filter(x => x.c.date.startsWith(S.agMois)).sort((a, b) => a.c.heure.localeCompare(b.c.heure)), auj = today();
   const cases = [];
   for (let i = 0; i < decal; i++) cases.push('<div class="ag-case vide" aria-hidden="true"></div>');
   for (let j = 1; j <= nbj; j++) {
-    const iso = `${S.agMois}-${String(j).padStart(2, '0')}`, du = vis.filter(x => x.v.date === iso), we = (decal + j - 1) % 7 >= 5;
+    const iso = `${S.agMois}-${String(j).padStart(2, '0')}`, du = vis.filter(x => x.c.date === iso), we = (decal + j - 1) % 7 >= 5;
     cases.push(`<div class="ag-case${iso === auj ? ' auj' : ''}${we ? ' we' : ''}"><button type="button" class="ag-jour" data-a="agNouvelle" data-date="${iso}" aria-label="Planifier une visite le ${jourLong(iso)}">${j}</button>
-      ${du.map(({ e, v }) => `<button type="button" class="ag-visite ${v.mode} ${v.statut}" data-a="agOuvrir" data-id="${v.id}" title="${esc(`${v.statut === 'demande' ? 'À valider : ' : ''}${v.heure} ${nomEleve(e)} – ${lieuVisite(e, v)}`)}">${iconeVisite(v)} ${esc(v.heure)} ${esc(e.d.profil.prenom)}</button>`).join('')}</div>`);
+      ${du.map(({ e, v, c }) => `<button type="button" class="ag-visite ${v.mode} ${v.statut}" data-a="agOuvrir" data-id="${v.id}" title="${esc(`${v.statut === 'demande' ? 'À valider : ' : ''}${c.heure} ${nomEleve(e)} – ${lieuVisite(e, v)}`)}">${iconeVisite(v)} ${esc(c.heure)} ${esc(e.d.profil.prenom)}</button>`).join('')}</div>`);
   }
-  const prochaines = mesVisites().filter(x => x.v.date >= auj && ['prevue', 'demande'].includes(x.v.statut)).slice(0, 8);
+  const prochaines = mesVisites().filter(x => derniereDate(x.v) >= auj && ['prevue', 'demande'].includes(x.v.statut)).slice(0, 8);
   return `<section class="carte"><div class="ag-tete"><button type="button" class="btn mini sec" data-a="agMois" data-d="-1" aria-label="Mois précédent">◀</button>
       <h2>🗓️ ${MOIS[m - 1]} ${y}</h2><button type="button" class="btn mini sec" data-a="agMois" data-d="1" aria-label="Mois suivant">▶</button>
       <button type="button" class="btn mini sec" data-a="agMois" data-d="0">Aujourd’hui</button><span style="flex:1"></span>
@@ -99,7 +113,7 @@ function agenda() {
     <div class="ag-grille" role="grid"><div class="ag-nom">lun.</div><div class="ag-nom">mar.</div><div class="ag-nom">mer.</div><div class="ag-nom">jeu.</div><div class="ag-nom">ven.</div><div class="ag-nom">sam.</div><div class="ag-nom">dim.</div>${cases.join('')}</div>
     <p class="petit doux">🚗 sur le terrain · 💻 en visio · <span class="badge a-valider">⏳ orange</span> rendez-vous demandé, à valider · touchez un jour pour planifier une visite.</p>
     <h3>Prochaines visites</h3>
-    ${prochaines.length ? `<ul class="ag-liste">${prochaines.map(({ e, v }) => `<li><button type="button" class="lien" data-a="agOuvrir" data-id="${v.id}"><b>${esc(jourLong(v.date))} à ${esc(v.heure)}</b> — ${esc(nomEleve(e))} · ${v.mode === 'visio' ? '💻 visio' : '🚗 ' + esc(communeDe(lieuVisite(e, v)) || 'lieu à préciser')}</button>${v.statut === 'demande' ? ' <span class="badge a-valider">⏳ à valider</span>' : ''}</li>`).join('')}</ul>` : '<p class="doux">Aucune visite prévue.</p>'}</section>`;
+    ${prochaines.length ? `<ul class="ag-liste">${prochaines.map(({ e, v }) => `<li><button type="button" class="lien" data-a="agOuvrir" data-id="${v.id}"><b>${esc(jourLong(v.date))} à ${esc(v.heure)}</b> — ${esc(nomEleve(e))} · ${v.mode === 'visio' ? '💻 visio' : '🚗 ' + esc(communeDe(lieuVisite(e, v)) || 'lieu à préciser')}</button>${avisValider(v)}</li>`).join('')}</ul>` : '<p class="doux">Aucune visite prévue.</p>'}</section>`;
 }
 A.agMois = el => {
   const d = +el.dataset.d;
@@ -120,7 +134,7 @@ function elevesASuivre() {
   if (!l.length) return `<section class="carte"><h2>👥 Mes élèves en stage</h2>${filtreMoi}<p class="doux">${S.visMoi ? 'Aucun élève ne vous est attribué pour la visite.' : 'Vous n’êtes professeur référent d’aucune classe et aucun élève ne vous est attribué : choisissez l’élève dans « Nouvelle visite ».'}</p></section>`;
   const infos = l.map(e => {
     const dt = datesEleve(e.d), vs = (e.d.prof.visites || []).filter(v => v.profId === S.user.id && v.statut !== 'annulee').sort((a, b) => (a.date + a.heure).localeCompare(b.date + b.heure));
-    const prochaine = vs.find(v => ['prevue', 'demande'].includes(v.statut) && v.date >= today()) || vs[vs.length - 1];
+    const prochaine = vs.find(v => ['prevue', 'demande'].includes(v.statut) && derniereDate(v) >= today()) || vs[vs.length - 1];
     return { e, dt, vs, ent: entrepriseStage(e.d), cle: (prochaine ? prochaine.date + ' ' + prochaine.heure : '') || (dt ? dt.debut : '') || '9999' };
   });
   const ordre = [...classesVisibles(), { id: '', nom: 'Autres élèves', couleur: '#94a3b8' }];
@@ -141,7 +155,7 @@ function elevesASuivre() {
           <td class="petit">${ent ? `<b>${esc(ent.nom)}</b><br>${esc(ent.adresse)}` : '<span class="doux">pas encore d’entreprise</span>'}</td>
           <td><b>${esc(nomEleve(e))}</b></td>
           <td class="petit">${choixVisiteur(e)}</td>
-          <td class="petit">${vs.length ? vs.map(v => `<button type="button" class="lien" data-a="agOuvrir" data-id="${v.id}">${iconeVisite(v)} ${fmt(v.date)} ${esc(v.heure)}</button>${v.statut === 'demande' ? '<span class="badge a-valider">à valider</span>' : ''}`).join('') : '<span class="badge" style="background:#b45309">à planifier</span>'}</td>
+          <td class="petit">${vs.length ? vs.map(v => `<button type="button" class="lien" data-a="agOuvrir" data-id="${v.id}">${iconeVisite(v)} ${fmt(v.date)} ${esc(v.heure)}</button>${avisValider(v)}`).join('') : '<span class="badge" style="background:#b45309">à planifier</span>'}</td>
           <td><button type="button" class="btn mini sec" data-a="agNouvelle" data-eleve="${e.id}" data-date="${dt && dt.debut > today() ? dt.debut : ''}">Planifier</button></td></tr>`).join('')}</table></div></details>`;
     }).join('')}</section>`;
 }
@@ -177,11 +191,15 @@ function modalVisite(id, date, eleveId) {
   const eid = t ? t.e.id : eleveId, fr = (S.perso.frais || {})[v.id] || {}, dem = v.statut === 'demande';
   const radio = (nom, valeur, actuel, libelle) => `<label class="choix"><input type="radio" name="${nom}" value="${valeur}" data-c="agBascule" ${actuel === valeur ? 'checked' : ''}>${libelle}</label>`;
   modal(`<h2>${t ? '🗓️ Visite de stage' : '🗓️ Nouvelle visite'}</h2>
-    ${dem ? `<div class="bandeau-valider"><b>⏳ Rendez-vous à valider</b>${v.demandeLe ? ` — demande préparée le ${fmtDT(v.demandeLe)}` : ''}<br><span class="petit">Quand le tuteur a répondu, corrigez si besoin la date et l’heure, puis validez : la visite devient ferme et l’élève la voit.</span></div>` : ''}
+    ${dem ? `<div class="bandeau-valider"><b>⏳ Rendez-vous à valider</b>${v.demandeLe ? ` — demande préparée le ${fmtDT(v.demandeLe)}` : ''}${v.demandeMail ? `, e-mail envoyé à ${esc(v.demandeMail.a)}` : ''}<br>${v.autreCreneau ? `<b>💬 Aucune date ne convient au tuteur :</b> « ${esc(v.autreCreneau.message)} » <span class="petit">(${fmtDT(v.autreCreneau.date)})</span><br><span class="petit">Changez les dates puis renvoyez la demande, ou indiquez la date convenue et validez.</span>` : '<span class="petit">Le tuteur valide lui-même en choisissant sa date avec le lien reçu. S’il vous répond autrement, indiquez la date convenue ci-dessous, puis validez.</span>'}</div>` : ''}${v.choisiLe ? `<p class="petit">✅ Date choisie par le tuteur le ${fmtDT(v.choisiLe)}.</p>` : ''}
     <label>Élève<select id="v_eleve" data-c="agEleve">${optionsEleves(eid)}</select></label>
     <p class="petit doux" id="v_info">${infoEntreprise(eid)}</p>
     <div class="deux"><label>Date<input type="date" id="v_date" value="${esc(v.date)}"></label><label>Heure<input type="time" id="v_heure" value="${esc(v.heure)}"></label>
       <label>État<select id="v_statut"><option value="demande" ${dem ? 'selected' : ''}>À valider</option><option value="prevue" ${v.statut === 'prevue' ? 'selected' : ''}>Prévue</option><option value="faite" ${v.statut === 'faite' ? 'selected' : ''}>Effectuée</option><option value="annulee" ${v.statut === 'annulee' ? 'selected' : ''}>Annulée</option></select></label></div>
+    ${!t || dem ? `<fieldset class="creneaux-prof"><legend>📅 Autres dates à proposer au tuteur <span class="doux petit">(facultatif)</span></legend>
+      <p class="doux petit">Pour une demande de rendez-vous : avec le lien reçu, le tuteur choisit entre la date ci-dessus et celles-ci.</p>
+      <div id="v_creneaux">${creneauxDe(v).filter(c => dem && (c.date !== v.date || c.heure !== v.heure)).map(ligneCreneau).join('') || ligneCreneau({}) + ligneCreneau({})}</div>
+      <button type="button" class="btn mini sec" data-a="agCreneau">➕ Ajouter une date</button></fieldset>` : ''}
     <fieldset class="choix-groupe"><legend>Type de visite</legend>${radio('v_mode', 'terrain', v.mode, '🚗 Sur le terrain')}${radio('v_mode', 'visio', v.mode, '💻 En visio')}</fieldset>
     <div id="v_terrain" ${v.mode === 'visio' ? 'hidden' : ''}>
       <fieldset class="choix-groupe"><legend>Lieu</legend>${radio('v_lieu', 'entreprise', v.lieu, 'Dans l’entreprise')}${radio('v_lieu', 'autre', v.lieu, 'À une autre adresse')}</fieldset>
@@ -196,9 +214,23 @@ function modalVisite(id, date, eleveId) {
     ${blocPrevenir(eid, !t || dem)}
     ${v.prevenuLe ? `<p class="petit">📣 Prévenu le ${fmtDT(v.prevenuLe.date)} : ${[v.prevenuLe.tuteur && 'tuteur par e-mail', v.prevenuLe.eleve && 'élève par e-mail'].filter(Boolean).join(', ') || 'aucun e-mail envoyé'}.</p>` : ''}
     <div class="actions">${dem ? `<button class="btn" data-a="agSauver" data-st="prevue" data-id="${esc(v.id)}">✅ Valider le rendez-vous</button>` : ''}<button class="btn${dem ? ' sec' : ''}" data-a="agSauver" data-id="${esc(v.id)}">Enregistrer</button>
-      ${t ? '' : '<button class="btn orange" data-a="agSauver" data-st="demande" data-id="">📱 Demander le rendez-vous par SMS</button>'}${dem ? `<button class="btn orange" data-a="agSauver" data-st="demande" data-id="${esc(v.id)}">📱 Renvoyer la demande</button>` : ''}
+      ${t ? '' : '<button class="btn orange" data-a="agSauver" data-st="demande" data-id="">📱 Demander le rendez-vous (SMS ou e-mail)</button>'}${dem ? `<button class="btn orange" data-a="agSauver" data-st="demande" data-id="${esc(v.id)}">📱 Renvoyer la demande</button>` : ''}
       ${t ? `<a class="btn sec" href="${esc(itineraire(lieuVisite(t.e, v)))}" target="_blank" rel="noopener" ${v.mode === 'visio' ? 'hidden' : ''}>🧭 Itinéraire</a><button class="btn danger" data-a="agSupprimer" data-id="${v.id}">Supprimer</button>` : ''}</div>
-    <p class="doux petit">${t ? '' : '« Demander le rendez-vous par SMS » place la visite en orange dans votre planning, à valider après la réponse du tuteur ; aucun e-mail ne part. '}L’élève voit la date, l’heure, le lieu (ou le lien de la visio) et votre message${t && !dem ? '' : ', seulement une fois le rendez-vous ferme'}.</p>`);
+    <p class="doux petit">${t ? '' : '« Demander le rendez-vous » place la visite en orange dans votre planning jusqu’à ce que le tuteur choisisse sa date. '}L’élève voit la date, l’heure, le lieu (ou le lien de la visio) et votre message${t && !dem ? '' : ', seulement une fois le rendez-vous ferme'}.</p>`);
+}
+const ligneCreneau = c => `<div class="creneau-ligne"><input type="date" class="cr-d" value="${esc(c.date || '')}" aria-label="Autre date"><input type="time" class="cr-h" value="${esc(c.heure || '')}" aria-label="Heure"><button type="button" class="btn mini sec" data-a="agCreneauRetirer" aria-label="Retirer cette date">✕</button></div>`;
+A.agCreneau = () => { if ($$('.creneau-ligne').length >= 7) throw new Error('8 dates au maximum.'); $('#v_creneaux').insertAdjacentHTML('beforeend', ligneCreneau({})); };
+A.agCreneauRetirer = el => el.parentElement.remove();
+function lireCreneaux(date, heure) {
+  const l = [{ date, heure }];
+  for (const z of $$('.creneau-ligne')) {
+    const c = { date: $('.cr-d', z).value, heure: $('.cr-h', z).value };
+    if (!c.date && !c.heure) continue;
+    if (!c.date || !c.heure) throw new Error('Indiquez la date et l’heure de chaque rendez-vous proposé.');
+    if (!l.some(x => x.date === c.date && x.heure === c.heure)) l.push(c);
+  }
+  if (l.some(c => new Date(`${c.date}T${c.heure}`) <= new Date())) throw new Error('Une des dates proposées est déjà passée.');
+  return l.sort((a, b) => (a.date + a.heure).localeCompare(b.date + b.heure));
 }
 C.agEleve = el => { $('#v_info').innerHTML = infoEntreprise(el.value); const t = tuteurDe(S.eleves.find(x => x.id === el.value)); if ($('#v_mtut')) $('#v_mtut').value = t.mail; };
 C.agBascule = () => {
@@ -217,15 +249,27 @@ A.agSauver = async el => {
   if (mode === 'terrain' && lieu === 'autre' && !v.adresse) throw new Error('Indiquez l’adresse de la visite.');
   if (v.statut === 'demande' && !v.heure) throw new Error('Indiquez l’heure proposée au tuteur.');
   const ancien = el.dataset.id && trouverVisite(el.dataset.id);
-  if (v.statut === 'demande') v.demandeLe = maintenant(); else if (ancien && ancien.v.demandeLe) v.demandeLe = ancien.v.demandeLe;
+  if (v.statut === 'demande') {
+    v.demandeLe = maintenant(); v.creneaux = lireCreneaux(v.date, v.heure); Object.assign(v, v.creneaux[0]);
+    v.avertirEleve = !!($('#v_nel') || {}).checked;   // l'élève est prévenu par e-mail quand le tuteur a choisi
+  } else if (ancien) {
+    if (ancien.v.demandeLe) v.demandeLe = ancien.v.demandeLe;
+    if (ancien.v.choisiLe && ancien.v.date === v.date && ancien.v.heure === v.heure) v.choisiLe = ancien.v.choisiLe;
+    if (v.statut === 'prevue' && creneauxDe(ancien.v).length > 1 && !confirm(`Valider le rendez-vous du ${quandVisite(v)} ?`)) return;
+  }
   if (ancien && ancien.e.id !== eid) await mutProf(ancien.e.id, p => { p.visites = (p.visites || []).filter(x => x.id !== v.id); });
-  await mutProf(eid, p => { p.visites = (p.visites || []).filter(x => x.id !== v.id); p.visites.push(v); });
+  await mutProf(eid, p => {
+    // Le tuteur a pu choisir sa date pendant que la fiche était ouverte : on ne l'écrase pas.
+    const actuel = (p.visites || []).find(x => x.id === v.id);
+    if (actuel && actuel.choisiLe && ancien && ancien.v.statut === 'demande') { e.d.prof = p; modal(''); render(); throw new Error(`Le tuteur vient de choisir le ${quandVisite(actuel)} : le planning est à jour.`); }
+    p.visites = (p.visites || []).filter(x => x.id !== v.id); p.visites.push(v);
+  });
   if (mode === 'terrain') {
     const fr = { depart: val('v_h1'), arrivee: val('v_h2'), departLieu: val('v_h3'), retour: val('v_h4'), peage: val('v_peage') };
     const avant = JSON.stringify(S.perso.frais[v.id] || {});
     if (Object.values(fr).some(Boolean) || avant !== '{}') if (JSON.stringify(fr) !== avant) await mutPerso(p => { p.frais[v.id] = fr; });
   }
-  S.agMois = date.slice(0, 7);
+  S.agMois = v.date.slice(0, 7);
   const avertir = v.statut !== 'faite' && ($('#v_ntut') || {}).checked, avertirEl = v.statut !== 'faite' && ($('#v_nel') || {}).checked, mtut = $('#v_mtut') ? val('v_mtut').trim() : '';
   modal(''); render();
   if (v.statut === 'demande') { toast('Rendez-vous ajouté en orange : à valider'); return demanderRdv(e, v); }
@@ -585,22 +629,39 @@ function texteSmsVisite(e, v, pour) {
   return ann ? `Bonjour, la visite de stage de ${nomEleve(e)} prévue le ${quandVisite(v)} est annulée. ${prof}, lycée Raymond Queneau.`
     : `Bonjour, je vous ${v.demandeLe ? 'confirme' : 'informe de'} ma visite de stage pour ${nomEleve(e)} le ${quandVisite(v)}, ${ouVisite(v)}. ${prof}, professeur au lycée Raymond Queneau.`;
 }
-// Demande de rendez-vous au tuteur pour le bilan du stage : la visite reste « à valider » (orange) jusqu'à sa réponse.
-function texteDemandeRdv(e, v) {
-  const nom = nomEleve(e), de = /^[aeiouhàâéèêëîïôöûü]/i.test(nom) ? 'd’' : 'de ', prof = v.profNom || nomComplet(S.user);
+// Demande de rendez-vous au tuteur pour le bilan du stage : il choisit une date avec un lien (rendez-vous.html) ;
+// la visite reste « à valider » (orange) jusqu'à sa réponse.
+function texteDemandeRdv(e, v, lien) {
+  const nom = nomEleve(e), de = /^[aeiouhàâéèêëîïôöûü]/i.test(nom) ? 'd’' : 'de ', prof = v.profNom || nomComplet(S.user), l = creneauxDe(v);
+  const debut = `Bonjour, je suis ${prof}, professeur au lycée Raymond Queneau. Je souhaiterais un rendez-vous avec vous afin de faire le bilan du stage ${de}${nom}. `;
+  if (lien) return `${debut}${l.length > 1 ? `Merci de choisir parmi les ${l.length} dates proposées` : `Je vous propose le ${quandVisite(l[0])}. Merci de valider`} en touchant ce lien :\n${lien}\nCordialement.`;
   const ou = v.mode === 'visio' ? 'en visio' : v.lieu === 'autre' ? ouVisite(v) : 'dans votre entreprise';
-  return `Bonjour, je suis ${prof}, professeur au lycée Raymond Queneau. Je souhaiterais un rendez-vous avec vous afin de faire le bilan du stage ${de}${nom}. Seriez-vous disponible le ${quandVisite(v)}, ${ou} ? Merci de me confirmer ou de me proposer un autre créneau. Cordialement.`;
+  return `${debut}Seriez-vous disponible le ${l.map(quandVisite).join(', ou le ')}, ${ou} ? Merci de me confirmer ou de me proposer un autre créneau. Cordialement.`;
 }
-function demanderRdv(e, v) {
+async function demanderRdv(e, v) {
+  let lien = '', err = '';
+  try { lien = location.href.replace(/[#?].*$/, '').replace(/[^/]*$/, '') + 'rendez-vous.html#' + (await api('POST', '/api/rdv/creer', { eleveId: e.id, visiteId: v.id })).id; }
+  catch (x) { err = x.message; }
   const tu = tuteurDe(e), telEnt = (entrepriseStage(e.d) || {}).tel || '', mobile = /^(0|\+33)[67]/.test(telEnt.replace(/[^\d+]/g, '')) ? telEnt : '';
-  modal(`<h2>📱 Demander le rendez-vous</h2><p><b>${esc(nomEleve(e))}</b> — ${esc(quandVisite(v))} <span class="badge a-valider">⏳ à valider</span></p>
-    <p class="doux petit">Le bouton ouvre l’application SMS de votre téléphone avec le message déjà rédigé : vous n’avez plus qu’à l’envoyer. Sur ordinateur, copiez le texte.</p>
+  modal(`<h2>📱 Demander le rendez-vous</h2><p><b>${esc(nomEleve(e))}</b> <span class="badge a-valider">⏳ à valider</span></p>
+    <ul class="petit">${creneauxDe(v).map(c => `<li>${esc(quandVisite(c))}</li>`).join('')}</ul>
+    ${lien ? `<p class="petit">Le tuteur choisit sa date avec le lien du message : le rendez-vous est alors validé dans votre planning${S.user.email ? ' et vous recevez un e-mail' : ' (indiquez votre e-mail dans « Mon profil » pour être averti)'}.</p>`
+      : `<div class="alerte attention petit">⚠️ Le lien de choix n’a pas pu être créé : ${esc(err)} Le message ci-dessous propose les dates sans lien.</div>`}
+    <h3>Par SMS, depuis votre téléphone</h3>
     <div class="sms-bloc"><label>Tuteur${tu.nom ? ` (${esc(tu.nom)})` : ''} — numéro de portable<input id="sms_tut" type="tel" value="${esc(tu.tel || mobile)}" placeholder="06 12 34 56 78"></label>
-      <label>Message<textarea id="sms_txt_tut" rows="6">${esc(texteDemandeRdv(e, v))}</textarea></label>
+      <label>Message<textarea id="sms_txt_tut" rows="7">${esc(texteDemandeRdv(e, v, lien))}</textarea></label>
       <div class="actions"><button class="btn" data-a="smsOuvrir" data-p="tut">📱 Ouvrir le SMS</button><button class="btn sec" data-a="smsCopier" data-p="tut">📋 Copier</button></div></div>
-    <p class="petit">Quand le tuteur a répondu, touchez la visite orange dans le planning, puis « ✅ Valider le rendez-vous ».</p>
+    ${lien ? `<h3>Ou par e-mail</h3><div class="sms-bloc"><label>Adresse du tuteur<input id="rdv_mail" type="email" value="${esc(tu.mail)}" placeholder="tuteur@entreprise.fr"></label>
+      <p class="doux petit" style="margin:4px 0">L’application envoie les dates proposées et le lien.</p>
+      <div class="actions"><button class="btn" data-a="rdvMail" data-e="${e.id}" data-id="${esc(v.id)}">✉️ Envoyer l’e-mail</button></div><p id="rdv_mail_ok" class="petit" role="status"></p></div>` : ''}
     <div class="actions"><button class="btn sec" data-a="fermerModal">Terminé</button></div>`);
 }
+A.rdvMail = async el => {
+  const a = val('rdv_mail').trim(); if (!a) throw new Error('Indiquez l’adresse e-mail du tuteur.');
+  await api('POST', '/api/rdv/creer', { eleveId: el.dataset.e, visiteId: el.dataset.id, emailTuteur: a });
+  const t = trouverVisite(el.dataset.id); if (t) t.v.demandeMail = { date: maintenant(), a };
+  if ($('#rdv_mail_ok')) $('#rdv_mail_ok').textContent = '✅ E-mail envoyé à ' + a;
+};
 async function prevenirVisite(e, v, mailTuteur, eleve) {
   let r = null, err = '';
   if (mailTuteur || eleve) {
