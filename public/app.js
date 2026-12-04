@@ -5,7 +5,7 @@ const S = {
   token: localStorage.getItem('stages_token') || '', user: null, vue: '', auth: 'connexion', pubClasses: [],
   classes: [], entreprises: [], profs: [],
   el: null, offset: 0,                                   // élève
-  eleves: [], dossier: null, onglet: 'synthese', qEnt: '', secteurBase: '', fc: { secteur: '', classe: '', statut: '', toutes: false }, f: { classe: '', niveau: '', q: '', urg: false }, // prof
+  eleves: [], dossier: null, onglet: 'synthese', qEnt: '', secteurBase: '', fc: { secteur: '', classe: '', statut: '', toutes: false, moi: false }, f: { classe: '', niveau: '', q: '', urg: false }, // prof
 };
 const A = {}, C = {}, I = {};   // actions (clic), changements, saisies
 

@@ -474,6 +474,7 @@ function entreprisesSelectionnees() {
   for (const el of S.eleves) {
     const d = el.d;
     if (f.classe && d.profil.classeId !== f.classe) continue;
+    if (f.moi && visiteurDe(el) !== S.user.id) continue;   // élèves dont la visite m'est attribuée (page « Visites »)
     for (const x of d.demandes.liste) {
       if (f.statut && x.statut !== f.statut) continue;
       const e = ficheDemande(x);
@@ -498,10 +499,12 @@ function vueCarteProf() {
       <label>Secteur d’activité<select data-c="filtreCarte" data-k="secteur">${optionsSecteur(f.secteur)}</select></label>
       <label>Classe<select data-c="filtreCarte" data-k="classe"><option value="">Toutes</option>${S.classes.map(c => `<option value="${c.id}" ${f.classe === c.id ? 'selected' : ''}>${esc(c.nom)}</option>`).join('')}</select></label>
       <label>Statut de la demande<select data-c="filtreCarte" data-k="statut"><option value="">Tous</option>${Object.entries(STATUTS).map(([k, [l]]) => `<option value="${k}" ${f.statut === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      ${S.user.role === 'prof' ? `<label style="align-self:center"><input type="checkbox" data-c="filtreCarte" data-k="moi" ${f.moi ? 'checked' : ''}>Seulement les élèves qui me sont attribués (${S.eleves.filter(e => visiteurDe(e) === S.user.id).length})</label>` : ''}
       <label style="align-self:center"><input type="checkbox" data-c="filtreCarte" data-k="toutes" ${f.toutes ? 'checked' : ''}>Afficher aussi les autres entreprises de la base</label>
     </div>
     <p style="margin:12px 0 8px"><b>${liste.length}</b> entreprise(s) sur la carte, pour <b>${nbDemandes}</b> demande(s) d’élèves.
       ${horsCarte.length ? `<span class="doux petit">${horsCarte.length} demande(s) ne sont pas encore placées : corrigez-les sous la carte.</span>` : ''}</p>
+    ${f.moi && !S.eleves.some(e => visiteurDe(e) === S.user.id) ? '<p class="petit doux">Aucun élève ne vous est attribué : l’attribution se fait dans la page « Visites », colonne « Visite par ».</p>' : ''}
     <div id="carteProf" class="carte-map grande" role="region" aria-label="Carte des entreprises sélectionnées par les élèves"><p class="doux" style="padding:12px">Chargement de la carte…</p></div>
     <div class="legende petit">${Object.entries(STATUTS).filter(([k]) => parStatut[k]).map(([k, [l, c]]) => `<span><i class="pt" style="background:${c}"></i>${l} (${parStatut[k]})</span>`).join('')}
       ${f.toutes ? '<span><i class="pt" style="background:#94a3b8"></i>Autres entreprises de la base</span>' : ''}
