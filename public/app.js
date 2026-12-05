@@ -265,7 +265,7 @@ function entete(prof) {
     const d = S.el, nl = d.prof.conseils.filter(c => !d.etat.conseilsLus.includes(c.id)).length;
     nav = navEleve(d, { accueil: nl, offres: nbOffresEleve(), suivi: relancesDues(d).length, bord: nbBordEnRetard(d) });
   }
-  return `<header class="top"><div class="logo">🎓 Suivi des stages${prof ? (S.user.role === 'ddfpt' ? ' · Console DDFPT' : ' · Console professeur') : ''}</div>
+  return `<header class="top"><div class="logo"><img src="icons/icon-192.png" alt="" class="logo-ico">Queneau PFMP${prof ? (S.user.role === 'ddfpt' ? ' · Console DDFPT' : ' · Console professeur') : ''}</div>
     <nav class="${prof ? '' : 'nav-eleve'}">${typeof nav === 'string' ? nav : nav.map(([v, l, n]) => `<button data-a="aller" data-v="${v}" class="${S.vue === v ? 'actif' : ''}">${l}${n ? `<span class="pastille">${n}</span>` : ''}</button>`).join('')}</nav>
     <div class="qui"><span>${esc(nomComplet(S.user))}</span><button data-a="deconnexion">Déconnexion</button></div></header>`;
 }
@@ -297,7 +297,7 @@ function vueAuth() {
     <label>Identifiant de connexion <span class="doux petit">(ex. prenom.nom)</span><input id="a_id" autocomplete="username"></label>
     <label>Mot de passe <span class="doux petit">(6 caractères minimum)</span><input id="a_pw" type="password" autocomplete="new-password"></label>
     <button class="btn" data-a="inscription">Créer mon compte</button>`;
-  return `<div class="auth"><h1 style="text-align:center">🎓 Suivi des stages</h1><p class="doux" style="text-align:center">Trouver son stage, étape par étape.</p>
+  return `<div class="auth"><h1 class="logo-auth"><img src="icons/logo-pfmp.png" alt="Queneau PFMP" width="720" height="242"></h1><p class="doux" style="text-align:center">Suivi des stages : trouver son stage, étape par étape.</p>
     <div class="carte"><div class="tabs">${tab('connexion', 'Connexion')}${tab('eleve', 'Inscription élève')}${tab('prof', 'Inscription professeur')}${tab('ddfpt', 'Inscription DDFPT')}</div>${corps}</div><div class="zone-installer" style="text-align:center">${blocInstaller()}</div></div>`;
 }
 A.auth = el => { S.auth = el.dataset.t; render(); };
@@ -817,7 +817,7 @@ window.addEventListener('DOMContentLoaded', async () => {
       else { S.token = ''; localStorage.removeItem('stages_token'); }
     }
   }
-  if (horsLigne) { $('#app').innerHTML = `<div class="auth"><div class="carte" style="text-align:center"><h1>🎓 Suivi des stages</h1><p>📡 Pas de connexion au serveur.</p><p class="doux">Vérifie ta connexion Internet puis réessaie.</p><button class="btn" data-a="recharger">Réessayer</button></div></div>`; return; }
+  if (horsLigne) { $('#app').innerHTML = `<div class="auth"><div class="carte" style="text-align:center"><h1 class="logo-auth"><img src="icons/logo-pfmp.png" alt="Queneau PFMP" width="720" height="242"></h1><p>📡 Pas de connexion au serveur.</p><p class="doux">Vérifie ta connexion Internet puis réessaie.</p><button class="btn" data-a="recharger">Réessayer</button></div></div>`; return; }
   if (!S.user) await chargerPublic();
   render(); rappelQuotidien();
 });

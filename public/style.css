@@ -11,7 +11,9 @@ p { margin: 0 0 .7em; }
 
 /* Barre du haut */
 header.top { background: linear-gradient(120deg, #2d3aa3, #5b3fc4); color: #fff; padding: 12px 20px; display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center; }
-header.top .logo { font-weight: 700; font-size: 1.15rem; }
+header.top .logo { font-weight: 700; font-size: 1.15rem; display: flex; align-items: center; gap: 10px; }
+.logo-ico { width: 34px; height: 34px; flex: none; border-radius: 9px; box-shadow: 0 1px 4px rgba(0,0,0,.25); }
+.logo-auth { margin: 0 0 6px; text-align: center; line-height: 0; } .logo-auth img { width: 100%; max-width: 360px; height: auto; }
 header.top nav { display: flex; flex-wrap: wrap; gap: 4px; flex: 1; }
 header.top nav button { background: transparent; border: 0; color: #dfe3ff; padding: 7px 13px; border-radius: 999px; font: inherit; cursor: pointer; position: relative; }
 header.top nav button:hover { background: rgba(255,255,255,.14); }

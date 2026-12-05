@@ -1,9 +1,9 @@
 'use strict';
 // Service worker : rend l'application installable et garde une copie des pages pour un démarrage rapide.
 // Les données (/api/...) ne sont jamais mises en cache : elles viennent toujours du serveur.
-const CACHE = 'stages-v49';
+const CACHE = 'stages-v50';
 // Chemins relatifs : fonctionne aussi dans un sous-dossier (GitHub Pages : /PFMP/).
-const PAGES = ['./', 'style.css', 'config.js', 'app.js', 'prof.js', 'protocole-pdf.js', 'attestation-pdf.js', 'protocole.js', 'protocole-2026-2027.pdf', 'convention-core.js', 'convention.js', 'annoter.js', 'visites.js', 'offres.js', 'cvmodeles.js', 'lettremodeles.js', 'journal.js', 'portfolio.js', 'finstage.js', 'evaluation-grille.js', 'evaluation.js', 'offre.html', 'offre.js', 'signer.html', 'signer.js', 'signature-tuteur.html', 'signature-tuteur.js', 'rendez-vous.html', 'rendez-vous.js', 'manifest.webmanifest', 'icons/icon-192.png'];
+const PAGES = ['./', 'style.css', 'config.js', 'app.js', 'prof.js', 'protocole-pdf.js', 'attestation-pdf.js', 'protocole.js', 'protocole-2026-2027.pdf', 'convention-core.js', 'convention.js', 'annoter.js', 'visites.js', 'offres.js', 'cvmodeles.js', 'lettremodeles.js', 'journal.js', 'portfolio.js', 'finstage.js', 'evaluation-grille.js', 'evaluation.js', 'offre.html', 'offre.js', 'signer.html', 'signer.js', 'signature-tuteur.html', 'signature-tuteur.js', 'rendez-vous.html', 'rendez-vous.js', 'manifest.webmanifest', 'favicon.ico', 'icons/icon-192.png', 'icons/pfmp-icon.svg', 'icons/logo-pfmp.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(PAGES)).then(() => self.skipWaiting()));
