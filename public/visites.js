@@ -54,6 +54,7 @@ function vueVisites() {
   const p = S.perso || PERSO_DEF(), incomplet = !p.adresse1 || !p.puissance;
   return `${blocMissionsASigner()}
     ${agenda()}
+    ${blocAgendaGoogle()}
     ${elevesASuivre()}
     <div class="grille">
       <section class="carte"><h2>📄 Ordres de mission</h2>
@@ -120,6 +121,33 @@ A.agMois = el => {
   if (!d) S.agMois = today().slice(0, 7);
   else { const [y, m] = S.agMois.split('-').map(Number), n = new Date(y, m - 1 + d, 1); S.agMois = `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}`; }
   render();
+};
+
+/* ---------- Abonnement de Google Agenda (ou d'un autre agenda) aux visites ---------- */
+S.agendaJeton = undefined;   // lu seulement à la demande : pas de requête de plus à l'ouverture
+const lienAgenda = j => `${API_GOOGLE}?ics=${j}`;
+function blocAgendaGoogle() {
+  const j = S.agendaJeton;
+  return `<section class="carte"><details class="aide-agenda" ${j ? 'open' : ''}><summary><b>📅 Voir mes visites dans Google Agenda</b></summary>
+    <p class="petit">Vos visites (et en orange « à valider » les dates proposées aux tuteurs) apparaissent dans un agenda « Visites PFMP » de votre Google Agenda, sur ordinateur et sur téléphone. Il se met à jour tout seul : Google le relit toutes les quelques heures (jusqu’à une journée). Pour modifier une visite, passez toujours par l’application.</p>
+    ${!API_GOOGLE ? '<p class="doux">Disponible seulement avec la version Google de l’application.</p>' : !j ? '<div class="actions"><button class="btn" data-a="agLien">🔗 Créer mon lien d’agenda</button></div>'
+      : `<ol class="petit etapes-agenda">
+        <li>Copiez votre lien : <div class="lien-agenda"><input id="ag_lien" readonly value="${esc(lienAgenda(j))}" aria-label="Lien de votre agenda"><button class="btn mini" data-a="agCopier">📋 Copier</button></div></li>
+        <li><a href="https://calendar.google.com/calendar/u/0/r/settings/addbyurl" target="_blank" rel="noopener">Ouvrez Google Agenda, « Ajouter un agenda → À partir de l’URL »</a> (sur ordinateur), connecté avec le compte Google de votre choix.</li>
+        <li>Collez le lien, puis cliquez sur « Ajouter un agenda ». L’agenda « Visites PFMP » apparaît à gauche, sous « Autres agendas », et sur votre téléphone.</li></ol>
+      <p class="petit doux">Le lien marche aussi avec l’agenda de l’iPhone ou Outlook (« s’abonner à un calendrier »). Il est personnel : quiconque le connaît voit vos visites. En cas de doute, changez-le (l’ancien cesse de marcher, il faudra ajouter le nouveau).</p>
+      <div class="actions"><button class="btn sec mini" data-a="agLien" data-n="1">🔄 Changer de lien</button><button class="btn sec mini" data-a="agLien" data-s="1">Supprimer le lien</button></div>`}
+  </details></section>`;
+}
+A.agLien = async el => {
+  if (el.dataset.n && !confirm('Créer un nouveau lien ? L’ancien cessera de marcher : il faudra ajouter le nouveau dans votre agenda.')) return;
+  if (el.dataset.s && !confirm('Supprimer le lien ? L’agenda « Visites PFMP » ne se mettra plus à jour (vous pourrez le retirer de Google Agenda).')) return;
+  S.agendaJeton = (await api('POST', '/api/agenda/lien', { nouveau: !!el.dataset.n, supprimer: !!el.dataset.s })).jeton;
+  render(); if (S.agendaJeton) toast(el.dataset.n ? 'Nouveau lien créé' : 'Votre lien est prêt');
+};
+A.agCopier = async () => {
+  const z = $('#ag_lien');
+  try { await navigator.clipboard.writeText(z.value); toast('Lien copié'); } catch { z.select(); toast('Sélectionné : faites Ctrl+C'); }
 };
 
 /* ---------- Élèves à suivre ---------- */

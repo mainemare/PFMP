@@ -37,8 +37,57 @@ function installer() {
 
 // Pour changer un code : Parametres du projet (roue dentee) > Proprietes du script > CODE_PROF ou CODE_ELEVE.
 
-function doGet() {
+/* ---------- Agenda des visites pour Google Agenda (ou tout agenda) : abonnement iCal ----------
+ * Chaque professeur obtient un lien prive (?ics=<jeton>) qu'il ajoute a son agenda ; l'agenda le relit
+ * regulierement. Le jeton est garde dans son compte ; « changer de lien » coupe l'ancien. */
+function doGet(e) {
+  const jeton = String((e && e.parameter && e.parameter.ics) || '');
+  if (/^[a-f0-9]{32}$/.test(jeton)) return ContentService.createTextOutput(fluxAgenda(jeton)).setMimeType(ContentService.MimeType.ICAL);
   return ContentService.createTextOutput('API Suivi des stages : en service.');
+}
+function fluxAgenda(jeton) {
+  const u = comptes().find(x => x.ics === jeton && (x.role === 'prof' || x.role === 'ddfpt'));
+  const echap = s => String(s == null ? '' : s).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+  // Lignes de 75 octets au plus (UTF-8), sans couper un caractere en deux.
+  const plier = l => {
+    const out = []; let cur = '', n = 0;
+    for (const c of l) { const k = c.codePointAt(0), o = k < 0x80 ? 1 : k < 0x800 ? 2 : k < 0x10000 ? 3 : 4; if (n + o > 74) { out.push(cur); cur = ' '; n = 1; } cur += c; n += o; }
+    out.push(cur); return out.join('\r\n');
+  };
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
+  const lignes = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Lycee Raymond Queneau//Queneau PFMP//FR', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
+    'X-WR-CALNAME:Visites PFMP', 'X-WR-TIMEZONE:Europe/Paris', 'REFRESH-INTERVAL;VALUE=DURATION:PT1H', 'X-PUBLISHED-TTL:PT1H',
+    'BEGIN:VTIMEZONE', 'TZID:Europe/Paris', 'BEGIN:DAYLIGHT', 'TZOFFSETFROM:+0100', 'TZOFFSETTO:+0200', 'TZNAME:CEST', 'DTSTART:19700329T020000', 'RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU', 'END:DAYLIGHT',
+    'BEGIN:STANDARD', 'TZOFFSETFROM:+0200', 'TZOFFSETTO:+0100', 'TZNAME:CET', 'DTSTART:19701025T030000', 'RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU', 'END:STANDARD', 'END:VTIMEZONE'];
+  if (u) {
+    const cls = lesClasses();
+    table().m.forEach((x, cle) => {
+      const mm = /^eleve\/([a-f0-9]{12})\/prof$/.exec(cle);
+      if (!mm || !x.texte || x.texte.indexOf(u.id) < 0) return;
+      const visites = ((JSON.parse(x.texte) || {}).visites || []).filter(v => v.profId === u.id && v.statut !== 'annulee');
+      if (!visites.length) return;
+      const p = JSON.parse(getDoc('eleve/' + mm[1] + '/profil')) || {}, cl = cls.find(c => c.id === p.classeId);
+      const eleve = ((p.prenom || '') + ' ' + (p.nom || '')).trim() || 'Élève';
+      visites.forEach(v => {
+        const ent = v.entreprise || {}, ou = v.mode === 'visio' ? 'Visio' : v.lieu === 'autre' ? v.adresse : (ent.adresse || '');
+        const dates = v.statut === 'demande' && v.creneaux && v.creneaux.length ? v.creneaux : [{ date: v.date, heure: v.heure }];
+        dates.forEach((c, i) => {
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(c.date || '')) return;
+          const j = c.date.replace(/-/g, ''), h = /^\d{2}:\d{2}$/.test(c.heure || '') ? c.heure.replace(':', '') + '00' : '';
+          const titre = (v.statut === 'demande' ? '⏳ À valider - ' : v.statut === 'faite' ? '✅ ' : '') + (v.mode === 'visio' ? 'Visio' : 'Visite') + ' de stage - ' + eleve + (ent.nom ? ' (' + ent.nom + ')' : '');
+          const desc = [cl ? 'Classe : ' + cl.nom : '', ent.nom ? 'Entreprise : ' + ent.nom : '', v.mode === 'visio' && v.lien ? 'Lien de la visio : ' + v.lien : '',
+            v.statut === 'demande' ? (dates.length > 1 ? 'Une des ' + dates.length + ' dates proposées au tuteur : en attente de sa réponse.' : 'Rendez-vous demandé au tuteur : en attente de sa réponse.') : '',
+            v.message ? 'Message à l’élève : ' + v.message : '', 'Queneau PFMP : ' + urlSite()].filter(Boolean).join('\n');
+          lignes.push('BEGIN:VEVENT', 'UID:' + v.id + '-' + i + '@queneau-pfmp', 'DTSTAMP:' + stamp,
+            h ? 'DTSTART;TZID=Europe/Paris:' + j + 'T' + h : 'DTSTART;VALUE=DATE:' + j, h ? 'DURATION:PT1H' : 'DURATION:P1D',
+            'SUMMARY:' + echap(titre), 'DESCRIPTION:' + echap(desc), ou ? 'LOCATION:' + echap(ou) : '', v.mode === 'visio' && v.lien ? 'URL:' + echap(v.lien) : '',
+            'STATUS:' + (v.statut === 'demande' ? 'TENTATIVE' : 'CONFIRMED'), 'TRANSP:OPAQUE', 'END:VEVENT');
+        });
+      });
+    });
+  }
+  lignes.push('END:VCALENDAR');
+  return lignes.filter(Boolean).map(plier).join('\r\n') + '\r\n';
 }
 
 function doPost(e) {
@@ -971,6 +1020,14 @@ function router(m, chemin, route, b, jeton) {
   }
   if (route === 'POST /api/deconnexion') return ok({ ok: true });
   if (route === 'POST /api/rdv/creer') return creerRdv(b, user, estProf);
+  // Lien prive de l'agenda des visites (abonnement iCal) : cree a la demande, change ou supprime par le professeur.
+  if (route === 'POST /api/agenda/lien') {
+    if (!estProf) return ko(403, 'interdit');
+    const l = comptes(), u = l.find(x => x.id === user.id);
+    if (b.supprimer) delete u.ics; else if (!u.ics || b.nouveau) u.ics = hasard(32);
+    sauverComptes(l);
+    return ok({ jeton: u.ics || null });
+  }
   // Visite de stage planifiee : e-mail au tuteur (adresse saisie par le professeur, reprise du protocole) et a l'eleve
   // (adresse facultative de son compte, jamais montree au professeur). Le texte est compose ici a partir de la visite
   // enregistree : le navigateur ne peut pas faire envoyer un message quelconque au nom du lycee.
