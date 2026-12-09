@@ -103,7 +103,7 @@ function agenda() {
   for (let j = 1; j <= nbj; j++) {
     const iso = `${S.agMois}-${String(j).padStart(2, '0')}`, du = vis.filter(x => x.c.date === iso), we = (decal + j - 1) % 7 >= 5;
     cases.push(`<div class="ag-case${iso === auj ? ' auj' : ''}${we ? ' we' : ''}"><button type="button" class="ag-jour" data-a="agNouvelle" data-date="${iso}" aria-label="Planifier une visite le ${jourLong(iso)}">${j}</button>
-      ${du.map(({ e, v, c }) => `<button type="button" class="ag-visite ${v.mode} ${v.statut}" data-a="agOuvrir" data-id="${v.id}" title="${esc(`${v.statut === 'demande' ? 'À valider : ' : ''}${c.heure} ${nomEleve(e)} – ${lieuVisite(e, v)}`)}">${iconeVisite(v)} ${esc(c.heure)} ${esc(e.d.profil.prenom)}</button>`).join('')}</div>`);
+      ${du.map(({ e, v, c }) => `<button type="button" class="ag-visite m-${v.mode} s-${v.statut}" data-a="agOuvrir" data-id="${v.id}" title="${esc(`${v.statut === 'demande' ? 'À valider : ' : ''}${c.heure} ${nomEleve(e)} – ${lieuVisite(e, v)}`)}">${iconeVisite(v)} ${esc(c.heure)} ${esc(e.d.profil.prenom)}</button>`).join('')}</div>`);
   }
   const prochaines = mesVisites().filter(x => derniereDate(x.v) >= auj && ['prevue', 'demande'].includes(x.v.statut)).slice(0, 8);
   return `<section class="carte"><div class="ag-tete"><button type="button" class="btn mini sec" data-a="agMois" data-d="-1" aria-label="Mois précédent">◀</button>
