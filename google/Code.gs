@@ -67,6 +67,9 @@ function fluxAgenda(jeton) {
       const visites = ((JSON.parse(x.texte) || {}).visites || []).filter(v => v.profId === u.id && v.statut !== 'annulee');
       if (!visites.length) return;
       const p = JSON.parse(getDoc('eleve/' + mm[1] + '/profil')) || {}, cl = cls.find(c => c.id === p.classeId);
+      // Tuteur du stage : coordonnees du protocole d'accord, sinon la personne eue au telephone et le numero de l'entreprise.
+      const dem = ((JSON.parse(getDoc('eleve/' + mm[1] + '/demandes')) || {}).liste || []), xs = ['convention', 'protocole', 'rdv'].map(s => dem.find(y => y.statut === s)).find(Boolean) || {};
+      const pe = (xs.protocole && xs.protocole.ent) || {}, tuteur = pe.tuteur || xs.interlocuteur || '', telTuteur = pe.telTuteur || '', telEnt = pe.tel || xs.tel || '';
       const eleve = ((p.prenom || '') + ' ' + (p.nom || '')).trim() || 'Élève';
       visites.forEach(v => {
         const ent = v.entreprise || {}, ou = v.mode === 'visio' ? 'Visio' : v.lieu === 'autre' ? v.adresse : (ent.adresse || '');
@@ -75,7 +78,7 @@ function fluxAgenda(jeton) {
           if (!/^\d{4}-\d{2}-\d{2}$/.test(c.date || '')) return;
           const j = c.date.replace(/-/g, ''), h = /^\d{2}:\d{2}$/.test(c.heure || '') ? c.heure.replace(':', '') + '00' : '';
           const titre = (v.statut === 'demande' ? '⏳ À valider - ' : v.statut === 'faite' ? '✅ ' : '') + (v.mode === 'visio' ? 'Visio' : 'Visite') + ' de stage - ' + eleve + (ent.nom ? ' (' + ent.nom + ')' : '');
-          const desc = [cl ? 'Classe : ' + cl.nom : '', ent.nom ? 'Entreprise : ' + ent.nom : '', v.mode === 'visio' && v.lien ? 'Lien de la visio : ' + v.lien : '',
+          const desc = [cl ? 'Classe : ' + cl.nom : '', ent.nom ? 'Entreprise : ' + ent.nom : '', tuteur || telTuteur ? 'Tuteur : ' + (tuteur || 'non renseigné') + (telTuteur ? ' - tél. ' + telTuteur : '') : '', telEnt && telEnt !== telTuteur ? 'Tél. entreprise : ' + telEnt : '', v.mode === 'visio' && v.lien ? 'Lien de la visio : ' + v.lien : '',
             v.statut === 'demande' ? (dates.length > 1 ? 'Une des ' + dates.length + ' dates proposées au tuteur : en attente de sa réponse.' : 'Rendez-vous demandé au tuteur : en attente de sa réponse.') : '',
             v.message ? 'Message à l’élève : ' + v.message : '', 'Queneau PFMP : ' + urlSite()].filter(Boolean).join('\n');
           lignes.push('BEGIN:VEVENT', 'UID:' + v.id + '-' + i + '@queneau-pfmp', 'DTSTAMP:' + stamp,
