@@ -295,7 +295,8 @@ function routesFichier(route, b, user, estProf) {
     if (!meta || !meta.id) return ko(404, 'introuvable');
     return ok({ pdf: Utilities.base64Encode(DriveApp.getFileById(meta.id).getBlob().getBytes()), date: meta.date });
   }
-  if (user.role !== 'eleve') return ko(403, 'interdit');   // seul l'eleve depose ou retire son document
+  // Seul l'eleve depose ou retire son document, sauf l'attestation signee par un lien que le professeur a envoye.
+  if (user.role !== 'eleve' && !(per && route === 'POST /api/fichier/deposer')) return ko(403, 'interdit');
   if (route === 'POST /api/fichier/deposer') {
     const s = String(b.pdf || '');
     if (s.length > MAX_PDF * 1.4) return ko(413, 'trop_gros');
@@ -655,7 +656,8 @@ function routesProtosig(route, b, user) {
     const sig = String(b.sig || '');
     if (!sig || sig.length > 1500000) return ko(413, 'trop_gros');
     const f = lireFichierConv(m.fichier); f.sig = sig; f.chiffre = null; ecrireFichierConv(m.fichier, null, f);   // le protocole n'est plus utile
-    m.signe = new Date().toISOString(); setDoc(cle, JSON.stringify(m));
+    // Signe : garde 30 jours de plus, le temps que l'eleve ou le professeur recupere la signature.
+    m.signe = new Date().toISOString(); m.expire = Date.now() + 30 * 864e5; setDoc(cle, JSON.stringify(m));
     if (m.entrepriseId && b.infos && typeof b.infos === 'object') memoriserInfosEntreprise(m.entrepriseId, b.infos);
     return ok({ ok: true });
   }

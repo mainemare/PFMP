@@ -200,17 +200,27 @@ function blocAttestation(d, k) {
 
 /* Lien de signature pour l'entreprise (lien et clé gardés sur cet appareil le temps de récupérer la signature) */
 const cleLienAtt = k => 'attsig_' + (S.user && S.user.id) + '_' + k;
-function lienAtt(k) { try { const x = JSON.parse(localStorage.getItem(cleLienAtt(k)) || 'null'); return x && new Date(x.expire) > new Date() ? x : null; } catch { return null; } }
+// Gardé 30 jours après l'expiration : une signature faite à temps peut être récupérée plus tard (le serveur dit si le lien est perdu).
+function lireLienAtt(cle) { try { const x = JSON.parse(localStorage.getItem(cle) || 'null'); return x && new Date(x.expire).getTime() + 30 * 864e5 > Date.now() ? x : null; } catch { return null; } }
+const lienAtt = k => lireLienAtt(cleLienAtt(k));
+const hrefSms = (tel, texte) => `sms:${(tel || '').replace(/[^\d+]/g, '')}?&body=${encodeURIComponent(texte)}`;
+const hrefMail = (mail, prenom, texte) => `mailto:${encodeURIComponent(mail || '').replace('%40', '@')}?subject=${encodeURIComponent('Attestation de stage de ' + prenom + ' à compléter et à signer')}&body=${encodeURIComponent(texte.replace(/\n/g, '\r\n\r\n'))}`;
+function verifierContactAtt(tel, mail, parMail) {
+  if (tel && !/^[\d\s+.()-]{8,20}$/.test(tel)) throw new Error('Numéro de téléphone invalide.');
+  if (mail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)) throw new Error('Adresse e-mail invalide.');
+  if (parMail && !mail) throw new Error('Indique l’adresse e-mail du tuteur.');
+}
 function memoriserLienAtt(k, x) { try { if (x) localStorage.setItem(cleLienAtt(k), JSON.stringify(x)); else localStorage.removeItem(cleLienAtt(k)); } catch { /* stockage indisponible */ } }
 const texteSmsAtt = x => `Bonjour, voici l’attestation de stage de ${S.el.profil.prenom} (lycée Raymond Queneau, Yvetot) à vérifier et à signer avant le ${fmtDT(x.expire)}. Merci !\n${urlLienTuteur(x)}`;
 function blocLienAtt(k) {
   const x = lienAtt(k);
-  if (!x) return `<p class="petit">Le dernier jour, envoie un lien par SMS à ton tuteur : sur son téléphone, l’entreprise vérifie l’attestation, indique le nombre de jours effectués, signe avec le doigt et peut ajouter la photo de son tampon. L’attestation signée revient ici et chez ton professeur.</p>
+  if (!x) return `<p class="petit">Le dernier jour, envoie un lien par SMS ou par e-mail à ton tuteur : sur son téléphone ou son ordinateur, l’entreprise vérifie l’attestation, indique le nombre de jours effectués, signe avec le doigt et peut ajouter la photo de son tampon. L’attestation signée revient ici et chez ton professeur.</p>
     <div class="deux"><label>Téléphone portable du tuteur <span class="doux petit">(n’est pas enregistré)</span><input id="att_tel" type="tel" placeholder="06 12 34 56 78"></label>
-      <label>Le lien expire dans<select id="att_duree"><option value="24">24 heures</option><option value="48" selected>48 heures</option><option value="72">72 heures</option></select></label></div>
-    <div class="actions"><button type="button" class="btn" data-a="attLienCreer" data-p="${esc(k)}">📱 Créer le lien et l’envoyer par SMS</button></div>`;
+      <label>E-mail du tuteur <span class="doux petit">(n’est pas enregistré)</span><input id="att_mail" type="email" placeholder="tuteur@entreprise.fr"></label>
+      <label>Le lien expire dans<select id="att_duree"><option value="24">24 heures</option><option value="48" selected>48 heures</option><option value="72">72 heures</option><option value="168">7 jours</option></select></label></div>
+    <div class="actions"><button type="button" class="btn" data-a="attLienCreer" data-m="sms" data-p="${esc(k)}">📱 Envoyer par SMS</button><button type="button" class="btn" data-a="attLienCreer" data-m="mail" data-p="${esc(k)}">✉️ Envoyer par e-mail</button></div>`;
   return `<div class="lien-tuteur" id="attSigAttente" data-p="${esc(k)}"><p>⏳ <b>En attente de la signature de l’entreprise</b> · lien valable jusqu’au ${fmtDT(x.expire)}</p>
-    <div class="actions"><a class="btn sec" href="sms:${esc((x.tel || '').replace(/[^\d+]/g, ''))}?&body=${encodeURIComponent(texteSmsAtt(x))}">📱 Renvoyer le SMS</a>
+    <div class="actions"><a class="btn sec" href="${esc(hrefSms(x.tel, texteSmsAtt(x)))}">📱 SMS</a><a class="btn sec" href="${esc(hrefMail(x.mail, S.el.profil.prenom, texteSmsAtt(x)))}">✉️ E-mail</a>
       <button type="button" class="btn sec" data-a="attLienCopier" data-p="${esc(k)}">📋 Copier le lien</button><button type="button" class="btn" data-a="attLienVerifier" data-p="${esc(k)}">🔄 Vérifier si c’est signé</button>
       <button type="button" class="lien petit" style="display:inline" data-a="attLienAnnuler" data-p="${esc(k)}">Annuler le lien</button></div>
     <p class="doux petit">La page vérifie toute seule toutes les 20 secondes.</p></div>`;
@@ -220,16 +230,16 @@ A.attApercu = async el => {
   ouvrirPdf(await fabriquerPdfAttestation(Object.assign(attDonnees(S.el, k), { eleve: id, etab: etabAtt() })), `Attestation de stage ${S.el.profil.prenom}.pdf`);
 };
 A.attLienCreer = async el => {
-  const k = el.dataset.p, d = S.el, id = lireIdentiteAtt(), tel = val('att_tel'), heures = +val('att_duree') || 48;
+  const k = el.dataset.p, d = S.el, id = lireIdentiteAtt(), tel = val('att_tel'), mail = val('att_mail').trim(), heures = +val('att_duree') || 48, parMail = el.dataset.m === 'mail';
   if (!id.nom) throw new Error('Indique ton nom de famille : il est écrit sur l’attestation.');
-  if (tel && !/^[\d\s+.()-]{8,20}$/.test(tel)) throw new Error('Numéro de téléphone invalide.');
+  verifierContactAtt(tel, mail, parMail);
   toast('Préparation du lien…');
   const cle = CONV.nouvelleCle(), att = attDonnees(d, k), dem = demandeDePeriode(d, k);
   const chiffre = await CONV.chiffrer({ att, ident: id, etab: etabAtt(), eleve: `${id.prenom} ${id.nom.toUpperCase()}`.trim(), classe: id.classe, entreprise: att.entreprise }, cle);
   const r = await api('POST', '/api/protosig/creer', { chiffre, heures, entrepriseId: (dem && dem.entrepriseId) || undefined });
-  const x = { id: r.id, cle, expire: r.expire, tel, ident: id };
+  const x = { id: r.id, cle, expire: r.expire, tel, mail, ident: id };
   memoriserLienAtt(k, x); journal(`Attestation de stage envoyée à l’entreprise pour signature (${att.entreprise || 'entreprise'})`); render();
-  location.href = `sms:${tel.replace(/[^\d+]/g, '')}?&body=${encodeURIComponent(texteSmsAtt(x))}`;
+  location.href = parMail ? hrefMail(mail, d.profil.prenom, texteSmsAtt(x)) : hrefSms(tel, texteSmsAtt(x));
 };
 A.attLienCopier = async el => {
   const x = lienAtt(el.dataset.p); if (!x) return;
@@ -294,7 +304,7 @@ async function mutAttestation(eleveId, k, fn) {
 function dosAttestation(e) {
   const d = e.d, ps = periodesEleve(d);
   if (!ps.length) return '<p class="doux">Les dates de stage de la classe ne sont pas encore fixées.</p>';
-  return `<p class="doux">Une attestation par période (modèle Annexe 3), pré-remplie par l’application. Corrigez-la si besoin <b>avant</b> que l’élève envoie le lien de signature à l’entreprise : l’entreprise la vérifie, la complète et la signe. Le nom de famille et la date de naissance de l’élève ne sont pas enregistrés par l’application : ils sont ajoutés sur l’appareil de l’élève.</p>`
+  return `<p class="doux">Une attestation par période (modèle Annexe 3), pré-remplie par l’application. Corrigez-la si besoin <b>avant</b> l’envoi du lien à l’entreprise, par l’élève ou par vous : l’entreprise la vérifie, la complète et la signe. Le nom de famille et la date de naissance de l’élève ne sont pas enregistrés sur le serveur : ils sont ajoutés sur l’appareil qui envoie le lien.</p>`
     + ps.map(p => {
       const k = cleP(p), a = attP(d, k), at = attDonnees(d, k), sg = a.signature;
       return `<div class="att-prof" data-k="${esc(k)}"><h3>📅 ${esc(p.label || 'Stage')} <span class="petit doux">${fmt(p.debut)} → ${fmt(p.fin)}</span></h3>
@@ -303,6 +313,7 @@ function dosAttestation(e) {
         <details ${a.fichierLe ? '' : 'open'}><summary><b>Informations de l’attestation</b>${a.majProf ? ` <span class="petit doux">(corrigées par ${esc(a.majProf.par)} le ${fmtDT(a.majProf.date)})</span>` : ''}</summary>
           <div class="deux">${[...CHAMPS_ATT_ENT, ...CHAMPS_ATT_PERIODE].map(([c, l, type]) => `<label>${esc(l)}<input class="att_c" data-champ="${c}" ${type === 'date' ? 'type="date"' : type === 'number' ? 'type="number" min="0"' : ''} value="${esc(at[c] || '')}"></label>`).join('')}</div>
           <div class="actions"><button class="btn mini" data-a="attSauverProf" data-p="${esc(k)}">Enregistrer les informations</button><button class="btn mini sec" data-a="attApercuProf" data-p="${esc(k)}">👁️ Aperçu</button></div></details>
+        ${blocLienAttProf(e, k, !!a.fichierLe)}
         ${blocCorrection(a)}
         <label>Commentaire pour l’élève<textarea class="att_com" rows="2">${esc(a.correction ? a.correction.commentaire : '')}</textarea></label>
         <label><input type="checkbox" class="att_valide" ${a.valide ? 'checked' : ''}>Attestation vérifiée et validée</label>
@@ -326,6 +337,82 @@ A.attValiderProf = async el => {
   render(); toast('Enregistré');
 };
 A.voirAttProf = el => { const e = eleveOuvert(); return ouvrirVisionneuse({ eleveId: e.id, type: 'attestation', periode: el.dataset.p, prof: false, titre: `Attestation de stage de ${nomEleve(e)}` }); };
+
+/* ---------- Professeur : lien de l'attestation envoyé au tuteur, par SMS ou e-mail ----------
+ * Même lien chiffré que celui de l'élève. La clé n'est que dans le lien : le message part donc du téléphone ou de la
+ * messagerie du professeur, jamais du serveur. Lien, clé et identité de l'élève restent sur cet appareil jusqu'à la signature. */
+const prefixeAttProf = () => `attprof_${S.user && S.user.id}_`;
+const cleLienAttProf = (id, k) => `${prefixeAttProf()}${id}_${k}`;
+const lienAttProf = (id, k) => lireLienAtt(cleLienAttProf(id, k));
+function memoriserLienAttProf(id, k, x) { try { if (x) localStorage.setItem(cleLienAttProf(id, k), JSON.stringify(x)); else localStorage.removeItem(cleLienAttProf(id, k)); } catch { throw new Error('Cet appareil ne peut pas garder le lien (navigation privée ?) : utilisez un autre navigateur.'); } }
+const texteAttProf = (e, x) => `Bonjour, voici l’attestation de stage de ${e.d.profil.prenom} (lycée Raymond Queneau, Yvetot) à compléter et à signer avant le ${fmtDT(x.expire)}. Merci ! ${nomComplet(S.user)}\n${urlLienTuteur(x)}`;
+function blocLienAttProf(e, k, signee) {
+  const x = lienAttProf(e.id, k);
+  if (x) return `<div class="lien-tuteur attprof-attente" data-e="${e.id}" data-p="${esc(k)}"><p>⏳ <b>En attente de la signature de l’entreprise</b> · lien valable jusqu’au ${fmtDT(x.expire)}</p>
+    <div class="actions"><a class="btn mini sec" href="${esc(hrefSms(x.tel, texteAttProf(e, x)))}">📱 SMS</a><a class="btn mini sec" href="${esc(hrefMail(x.mail, e.d.profil.prenom, texteAttProf(e, x)))}">✉️ E-mail</a>
+      <button class="btn mini sec" data-a="attProfCopier" data-p="${esc(k)}">📋 Copier le message</button><button class="btn mini" data-a="attProfVerifier" data-p="${esc(k)}">🔄 Vérifier si c’est signé</button>
+      <button class="lien petit" style="display:inline" data-a="attProfAnnuler" data-p="${esc(k)}">Annuler le lien</button></div>
+    <p class="doux petit">Si aucun message ne s’ouvre, copiez-le et collez-le dans votre messagerie. L’attestation signée est récupérée <b>sur cet appareil</b> : rouvrez l’application ici après la signature.</p></div>`;
+  const n = ((demandeDePeriode(e.d, k) || {}).protocole || {}).ent || {}, nom = (S.perso && S.perso.nomsComplets && S.perso.nomsComplets[e.id]) || '';
+  return `<details class="petit attprof-envoi"><summary><b>📨 Envoyer l’attestation à compléter au tuteur</b> (SMS ou e-mail)</summary>
+    <p>Le tuteur ouvre le lien, vérifie l’attestation, indique les jours effectués, puis signe et ajoute le tampon. Enregistrez d’abord vos corrections ci-dessus.${signee ? ' <b>Cette attestation est déjà signée : la nouvelle la remplacera.</b>' : ''}</p>
+    <div class="deux"><label>Nom de famille de l’élève <span class="doux">(gardé sur cet appareil)</span><input class="ap_nom" value="${esc(nom)}" autocomplete="off"></label>
+      <label>Date de naissance <span class="doux">(gardée sur cet appareil ; vide : à écrire à la main)</span><input class="ap_naissance" type="date"></label>
+      <label>Portable du tuteur<input class="ap_tel" type="tel" value="${esc(n.telTuteur || '')}" placeholder="06 12 34 56 78"></label>
+      <label>E-mail du tuteur<input class="ap_mail" type="email" value="${esc(n.mailTuteur || '')}" placeholder="tuteur@entreprise.fr"></label>
+      <label>Le lien expire dans<select class="ap_duree"><option value="48">48 heures</option><option value="72">72 heures</option><option value="168" selected>7 jours</option></select></label></div>
+    <div class="actions"><button class="btn mini" data-a="attProfCreer" data-m="sms" data-p="${esc(k)}">📱 Envoyer par SMS</button><button class="btn mini" data-a="attProfCreer" data-m="mail" data-p="${esc(k)}">✉️ Envoyer par e-mail</button></div></details>`;
+}
+A.attProfCreer = async el => {
+  const e = eleveOuvert(), k = el.dataset.p, z = zoneAtt(k), v = c => z.querySelector('.ap_' + c).value.trim(), parMail = el.dataset.m === 'mail';
+  const ident = { prenom: e.d.profil.prenom, nom: v('nom'), naissance: v('naissance'), classe: (classeEleve(e.d) || {}).nom || '' }, tel = v('tel'), mail = v('mail');
+  if (!ident.nom) throw new Error('Indiquez le nom de famille de l’élève : il est écrit sur l’attestation.');
+  verifierContactAtt(tel, mail, parMail);
+  if (attP(e.d, k).fichierLe && !confirm('Cette attestation est déjà signée. En demander une nouvelle ? Elle remplacera l’actuelle une fois signée.')) return;
+  toast('Préparation du lien…');
+  const cle = CONV.nouvelleCle(), att = attDonnees(e.d, k), dem = demandeDePeriode(e.d, k);
+  const chiffre = await CONV.chiffrer({ att, ident, etab: etabAtt(), eleve: `${ident.prenom} ${ident.nom.toUpperCase()}`.trim(), classe: ident.classe, entreprise: att.entreprise, prof: nomComplet(S.user) }, cle);
+  const r = await api('POST', '/api/protosig/creer', { chiffre, heures: +v('duree') || 168, eleveId: e.id, entrepriseId: (dem && dem.entrepriseId) || undefined });
+  const x = { id: r.id, cle, expire: r.expire, tel, mail, ident };
+  memoriserLienAttProf(e.id, k, x); render();
+  location.href = parMail ? hrefMail(mail, e.d.profil.prenom, texteAttProf(e, x)) : hrefSms(tel, texteAttProf(e, x));
+};
+A.attProfCopier = async el => { const e = eleveOuvert(), x = lienAttProf(e.id, el.dataset.p); if (!x) return; try { await navigator.clipboard.writeText(texteAttProf(e, x)); toast('Message copié'); } catch { prompt('Copiez ce lien :', urlLienTuteur(x)); } };
+A.attProfAnnuler = async el => {
+  const e = eleveOuvert(), k = el.dataset.p, x = lienAttProf(e.id, k); if (!x || !confirm('Annuler ce lien ? Le tuteur ne pourra plus signer avec.')) return;
+  try { await api('POST', '/api/protosig/supprimer', { id: x.id }); } catch { /* déjà expiré */ }
+  memoriserLienAttProf(e.id, k, null); render(); toast('Lien annulé');
+};
+const attProfEnCours = new Set();   // évite deux récupérations en même temps
+async function verifierLienAttProf(eleveId, k, silencieux) {
+  const x = lienAttProf(eleveId, k), c = cleLienAttProf(eleveId, k), e = S.eleves.find(y => y.id === eleveId);
+  if (!x || !e || attProfEnCours.has(c)) return;
+  attProfEnCours.add(c);
+  try {
+    let r;
+    try { r = await api('POST', '/api/protosig/etat', { id: x.id }); }
+    catch (er) { if (/expir|introuvable/i.test(er.message)) { memoriserLienAttProf(eleveId, k, null); if (!silencieux) render(); } if (!silencieux) throw er; return; }
+    if (!r.signe) { if (!silencieux) toast('Le tuteur n’a pas encore signé.'); return; }
+    const s = await CONV.dechiffrer(r.sig, x.cle), donnees = Object.assign(attDonnees(e.d, k), s.att || {});
+    const pdf = new Uint8Array(await fabriquerPdfAttestation(Object.assign({}, donnees, { eleve: x.ident, etab: etabAtt(), sig: { img: s.img, cachet: s.cachet, nom: s.nom, fonction: s.fonction, date: s.date } })));
+    await api('POST', '/api/fichier/deposer', { type: 'attestation', eleveId, periode: k, pdf: enBase64(pdf) });
+    e.d.attestation = await mutAttestation(eleveId, k, pa => { pa.donnees = s.att || {}; pa.signature = { nom: s.nom, fonction: s.fonction, date: s.date, mode: 'lien' }; });
+    memoriserLienAttProf(eleveId, k, null);
+    try { await api('POST', '/api/protosig/supprimer', { id: x.id }); } catch { /* purgé plus tard */ }
+    // Pas de réaffichage si le professeur est en train de saisir ailleurs.
+    if (!silencieux || document.querySelector('.attprof-attente')) render();
+    toast(`✅ Attestation signée reçue : ${nomEleve(e)}`);
+  } finally { attProfEnCours.delete(c); }
+}
+A.attProfVerifier = el => verifierLienAttProf(eleveOuvert().id, el.dataset.p, false);
+setInterval(() => { if (document.hidden) return; for (const z of document.querySelectorAll('.attprof-attente')) verifierLienAttProf(z.dataset.e, z.dataset.p, true).catch(() => {}); }, 30000);
+// Les autres liens en attente sur cet appareil : peu après l'ouverture, puis toutes les 10 minutes.
+async function verifierTousLiensAttProf() {
+  if (document.hidden || !S.user || !(S.eleves || []).length) return;
+  const pre = prefixeAttProf();
+  for (const c of Object.keys(localStorage).filter(c => c.startsWith(pre))) { const m = /^([a-f0-9]{12})_(.+)$/.exec(c.slice(pre.length)); if (m) await verifierLienAttProf(m[1], m[2], true).catch(() => {}); }
+}
+setTimeout(verifierTousLiensAttProf, 30000); setInterval(verifierTousLiensAttProf, 600000);
 
 /* ---------- Croisement : jours déclarés par l'entreprise / jours complétés dans le journal de bord ----------
  * Seuls les jours dont l'activité est déclarée dans le journal de bord (journée complète) peuvent être indemnisés. */

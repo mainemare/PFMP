@@ -20,7 +20,7 @@ function lireLien() {
   return Object.fromEntries(h.split('&').filter(Boolean).map(x => { const i = x.indexOf('='); return [x.slice(0, i), x.slice(i + 1)]; }));
 }
 const P = lireLien();
-const ERREURS = { lien_expire: 'Ce lien a expiré ou a été annulé. Demandez à l’élève de vous en envoyer un nouveau.', deja_signe: 'Ce document a déjà été signé. Merci !',
+const ERREURS = { lien_expire: 'Ce lien a expiré ou a été annulé. Demandez à l’élève ou à son professeur de vous en envoyer un nouveau.', deja_signe: 'Ce document a déjà été signé. Merci !',
   trop_essais: 'Trop d’essais : réessayez dans un quart d’heure.', trop_gros: 'Les images sont trop lourdes : reprenez une photo plus petite.', protosig_indisponible: 'La signature à distance n’est pas disponible sur ce serveur.' };
 const E = { d: null, proto: null, pad: null, img: '', cachet: '', mode: 'pad' };
 const TRANCHES = ['matin_de', 'matin_a', 'apresmidi_de', 'apresmidi_a'];
@@ -63,10 +63,10 @@ function telecharger(octets) { const a = document.createElement('a'); a.href = U
 
 /* ---------- Ouverture du lien ---------- */
 async function init() {
-  if (!/^[a-f0-9]{16}$/.test(P.p || '') || !P.k) return message('Lien incomplet', 'Le lien reçu par SMS n’a pas été ouvert en entier. Touchez-le à nouveau, ou copiez-le en entier dans le navigateur. Si cela ne marche pas, demandez à l’élève de vous l’envoyer par e-mail (bouton « Copier le lien »).');
+  if (!/^[a-f0-9]{16}$/.test(P.p || '') || !P.k) return message('Lien incomplet', 'Le lien reçu n’a pas été ouvert en entier. Touchez-le à nouveau, ou copiez-le en entier dans le navigateur. Si cela ne marche pas, demandez à l’élève de vous l’envoyer par e-mail (bouton « Copier le lien »).');
   let r;
   try { r = await api('/api/protosig/lire', { id: P.p }); } catch (e) { return message('Lien indisponible', esc(e.message)); }
-  try { E.d = await CONV.dechiffrer(r.chiffre, P.k); } catch { return message('Lien incomplet', 'Le lien a été coupé : ouvrez-le en entier, ou demandez à l’élève de vous le renvoyer.'); }
+  try { E.d = await CONV.dechiffrer(r.chiffre, P.k); } catch { return message('Lien incomplet', 'Le lien a été coupé : ouvrez-le en entier, ou demandez qu’on vous le renvoie.'); }
   const fin = new Date(r.expire).toLocaleString('fr-FR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
   if (E.d.att) return afficherAttestation(fin);
   if (E.d.evalE3) return afficherEvaluation(fin);   // fiche d'évaluation du stage (grille E3)   // attestation de stage (fin de stage)
@@ -203,7 +203,7 @@ function afficherAncienLien(fin) {
 function afficherAttestation(fin) {
   const a = E.d.att || {}, champ = ([k, l, type]) => `<label>${esc(l)}<input id="at_${k}" ${type === 'date' ? 'type="date"' : type === 'number' ? 'type="number" min="0" inputmode="numeric"' : ''} value="${esc(a[k] || '')}"></label>`;
   $('#app').innerHTML = `<section class="carte"><h1 style="margin-top:0">Attestation de stage</h1>
-      <p><b>${esc(E.d.eleve)}</b>${E.d.classe ? ` (${esc(E.d.classe)})` : ''}, élève du lycée Raymond Queneau, vous demande de compléter et de signer l’attestation de sa période de formation en milieu professionnel${E.d.entreprise ? ` chez <b>${esc(E.d.entreprise)}</b>` : ''}.</p>
+      <p><b>${esc(E.d.eleve)}</b>${E.d.classe ? ` (${esc(E.d.classe)})` : ''}, ${E.d.prof ? `élève du lycée Raymond Queneau : ${esc(E.d.prof)}, du lycée, vous demande` : 'élève du lycée Raymond Queneau, vous demande'} de compléter et de signer l’attestation de sa période de formation en milieu professionnel${E.d.entreprise ? ` chez <b>${esc(E.d.entreprise)}</b>` : ''}.</p>
       <ol class="petit"><li>Vérifiez les informations pré-remplies et complétez-les (nombre de jours effectués, gratification éventuelle).</li><li>Relisez l’attestation.</li><li>Signez et ajoutez si possible le tampon de l’entreprise.</li></ol>
       <p class="doux petit">Lien valable jusqu’au ${esc(fin)}, utilisable une seule fois. L’attestation doit être signée le dernier jour du stage par un responsable autorisé de l’entreprise.</p></section>
     <section class="carte"><h2>1. L’entreprise (ou l’organisme d’accueil)</h2><div class="deux">${CHAMPS_ATT_ENT.map(champ).join('')}</div></section>
@@ -220,7 +220,7 @@ function afficherAttestation(fin) {
       <div id="zoneCachet"></div>
       <label class="choix" style="margin-top:12px"><input type="checkbox" id="accord">J’atteste que l’élève a effectué cette période de formation en milieu professionnel dans notre entreprise, pour la durée indiquée.</label>
       <div class="actions"><button class="btn" id="signer">✅ Valider et signer l’attestation</button></div>
-      <p class="doux petit">🔒 Vos réponses et votre signature sont chiffrées sur cet appareil et transmises à l’élève, qui les remet au lycée.</p></section>`;
+      <p class="doux petit">🔒 Vos réponses et votre signature sont chiffrées sur cet appareil et transmises ${E.d.prof ? 'au professeur' : 'à l’élève, qui les remet au lycée'}.</p></section>`;
   $('#apercu').onclick = async () => { try { $('#pages').innerHTML = '<p class="doux">Préparation de l’attestation…</p>'; await afficherPdf(new Uint8Array(await fabriquerAtt())); $('#pages').scrollIntoView({ behavior: 'smooth' }); } catch (e) { toast(e.message, true); } };
   $('#telecharger').onclick = async () => { try { const o = await fabriquerAtt(), l = document.createElement('a'); l.href = URL.createObjectURL(new Blob([o], { type: 'application/pdf' })); l.download = 'Attestation de stage.pdf'; document.body.append(l); l.click(); l.remove(); } catch (e) { toast(e.message, true); } };
   $('#m_pad').onclick = () => modeSig('pad'); $('#m_photo').onclick = () => modeSig('photo');
@@ -244,7 +244,7 @@ async function signerAtt() {
     const sig = await CONV.chiffrer({ img: E.img, cachet: E.cachet, nom, fonction, date: new Date().toISOString(), att: r }, P.k);
     // Coordonnées de l'entreprise seulement (rien sur l'élève) pour le fichier des entreprises du lycée.
     await api('/api/protosig/signer', { id: P.p, sig, infos: { adresse: r.adresse, siret: r.siret, signataire: r.representant, fonctionSignataire: r.fonction } });
-    message('✅ Merci !', `L’attestation complétée et signée a bien été transmise à ${esc(E.d.eleve)} et au lycée. Vous pouvez fermer cette page.`);
+    message('✅ Merci !', `L’attestation complétée et signée a bien été transmise ${E.d.prof ? `à ${esc(E.d.prof)}` : `à ${esc(E.d.eleve)} et au lycée`}. Vous pouvez fermer cette page.`);
   } catch (e) { toast(e.message, true); bouton.disabled = false; bouton.textContent = '✅ Valider et signer l’attestation'; }
 }
 
