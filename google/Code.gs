@@ -120,6 +120,7 @@ function config() {
     codeEleve: val('CODE_ELEVE', () => 'ELEVE-' + hasard(6).toUpperCase()),
     codeChef: val('CODE_CHEF', () => 'CHEF-' + hasard(10).toUpperCase()),
     codeDdfpt: val('CODE_DDFPT', () => 'DDFPT-' + hasard(8).toUpperCase()),
+    liaison: val('CLE_LIAISON', () => hasard(32) + hasard(32)),   // signe les laissez-passer de l'atelier
     codeOffres: val('CODE_OFFRES', () => hasard(12)),   // dans le lien donne aux entreprises pour deposer une offre
   };
 }
@@ -152,6 +153,51 @@ function lireJeton(jeton) {
 // Limitation des echecs de connexion (8 par quart d'heure et par identifiant).
 function trop(cle, max) { return Number(CacheService.getScriptCache().get(cle) || 0) >= max; }
 function compter(cle) { const c = CacheService.getScriptCache(); c.put(cle, String(Number(c.get(cle) || 0) + 1), 900); }
+
+/* ---------- Liaison avec l'atelier electricite (icone PFMP) ----------
+ * L'atelier signe un laissez-passer avec une cle secrete commune : valable 90 secondes, utilisable une seule fois.
+ * Il ne contient ni mot de passe ni identifiant PFMP. Le compte est relie une fois, apres une connexion normale.
+ */
+/** A lancer une fois : affiche la cle a copier dans l'onglet « Reglages » du classeur de l'atelier (ligne clePfmp). */
+function cleLiaison() { const k = config().liaison; Logger.log('Cle de liaison (onglet Reglages de l\'atelier, ligne clePfmp) : ' + k); return k; }
+function signerPasse(o) {
+  const corps = encodeURIComponent(JSON.stringify(o));
+  return corps + '|' + Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(octets(corps), octets(config().liaison)));
+}
+/** Lit et consomme un laissez-passer du genre demande (« entrer » ou « lier ») ; null s'il est faux, perime ou deja utilise. */
+function lirePasse(texte, genre) {
+  try {
+    const p = String(texte || '').slice(0, 2000).split('|');
+    if (p.length !== 2) return null;
+    if (Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(octets(p[0]), octets(config().liaison))) !== p[1]) return null;
+    const o = JSON.parse(decodeURIComponent(p[0])), cache = CacheService.getScriptCache(), cle = 'passe|' + o.j;
+    if (o.g !== genre || !o.j || !/^[EP]:.+/.test(String(o.a)) || !(o.e > Date.now()) || cache.get(cle)) return null;
+    cache.put(cle, '1', 1200);
+    return o;
+  } catch (e) { return null; }
+}
+/** Un eleve de l'atelier n'ouvre qu'un compte eleve ; un professeur, qu'un compte de professeur ou de DDFPT. */
+const passeConvient = (o, u) => (String(o.a).charAt(0) === 'E') === (u.role === 'eleve');
+function routesLiaison(route, b, user) {
+  if (route === 'POST /api/liaison/entrer') {
+    const o = lirePasse(b.passe, 'entrer');
+    if (!o) return ko(403, 'passe_invalide');
+    const u = comptes().find(x => x.atelier === o.a);
+    if (u && passeConvient(o, u)) return ok({ token: creerJeton(u), user: userInfo(u) });
+    return ok({ nom: String(o.n || ''), lien: signerPasse({ g: 'lier', a: o.a, j: hasard(32), e: Date.now() + 15 * 60000 }) });
+  }
+  if (!user) return ko(401, 'non_connecte');
+  const l = comptes(), u = l.find(x => x.id === user.id);
+  if (route === 'POST /api/liaison/lier') {
+    const o = lirePasse(b.passe, 'lier');
+    if (!o) return ko(403, 'passe_invalide');
+    if (!passeConvient(o, u)) return ko(403, 'passe_role');
+    l.forEach(x => { if (x.atelier === o.a) delete x.atelier; });
+    u.atelier = o.a; sauverComptes(l); return ok(userInfo(u));
+  }
+  if (route === 'POST /api/liaison/rompre') { delete u.atelier; sauverComptes(l); return ok(userInfo(u)); }
+  return ko(404, 'introuvable');
+}
 
 /* ---------- Stockage dans le classeur ---------- */
 let TABLE = null;
@@ -193,7 +239,7 @@ const sauverComptes = l => setDoc('systeme/comptes', JSON.stringify(l));
 // E-mail : professeurs et DDFPT ; pour un eleve, seulement s'il le choisit (uniquement pour recuperer son mot de passe).
 // Telephone : personnel seulement. Ces informations ne sont renvoyees qu'a la personne elle-meme.
 const userInfo = u => ({ id: u.id, role: u.role, nom: u.nom, prenom: u.prenom, identifiant: u.identifiant, classeId: u.classeId || null,
-  email: u.email || '', tel: u.role !== 'eleve' ? (u.tel || '') : undefined, chef: u.role === 'prof' || u.role === 'ddfpt' ? !!u.chef : undefined });
+  email: u.email || '', atelier: !!u.atelier, tel: u.role !== 'eleve' ? (u.tel || '') : undefined, chef: u.role === 'prof' || u.role === 'ddfpt' ? !!u.chef : undefined });
 // Adresse du site (lien de reinitialisation du mot de passe) : propriete URL_SITE, sinon le site du lycee.
 // Jamais fournie par le navigateur : un lien piege ne peut pas etre envoye au nom du lycee.
 const URL_SITE_DEFAUT = 'https://mainemare.github.io/PFMP/';
@@ -877,7 +923,7 @@ function router(m, chemin, route, b, jeton) {
     if (mdp.length < 6 || mdp.length > 200) return ko(400, 'motdepasse_court');
     const l = comptes(), p = v.split('|'), u = l.find(x => x.id === p[0]);
     if (!u || String(u.v || 0) !== p[1]) { cache.remove('reinit|' + jeton); return ko(410, 'lien_reinit'); }
-    u.sel = hasard(32); u.hash = hacher(mdp, u.sel); u.v = (u.v || 0) + 1;   // ferme les autres sessions
+    u.sel = hasard(32); u.hash = hacher(mdp, u.sel); u.v = (u.v || 0) + 1; delete u.atelier;   // ferme les autres sessions, coupe l'entree directe
     sauverComptes(l); cache.remove('reinit|' + jeton);
     return ok({ token: creerJeton(u), user: userInfo(u) });
   }
@@ -927,6 +973,9 @@ function router(m, chemin, route, b, jeton) {
     if (r) return r;
   }
 
+  // Entree directe depuis l'atelier electricite
+  if (chemin.indexOf('/api/liaison/') === 0) return routesLiaison(route, b, jeton ? lireJeton(jeton) : null);
+
   const user = lireJeton(jeton);
   if (!user) return ko(401, 'non_connecte');
   // Personnel : professeurs et DDFPT (memes droits sur les classes, les eleves et la base d'entreprises).
@@ -950,7 +999,7 @@ function router(m, chemin, route, b, jeton) {
     const l = comptes(), u = l.find(x => x.id === user.id), nouveau = String(b.nouveau || '');
     if (hacher(String(b.ancien || ''), u.sel) !== u.hash) { compter(cle); return ko(403, 'ancien_incorrect'); }
     if (nouveau.length < 6 || nouveau.length > 200) return ko(400, 'motdepasse_court');
-    u.sel = hasard(32); u.hash = hacher(nouveau, u.sel); u.v = (u.v || 0) + 1;
+    u.sel = hasard(32); u.hash = hacher(nouveau, u.sel); u.v = (u.v || 0) + 1; delete u.atelier;
     sauverComptes(l); return ok({ token: creerJeton(u), user: userInfo(u) });
   }
 
@@ -1091,7 +1140,7 @@ function router(m, chemin, route, b, jeton) {
     if (route === 'POST /api/admin/motdepasse') {
       const mdp = String(b.motdepasse || '');
       if (mdp.length < 6 || mdp.length > 200) return ko(400, 'motdepasse_court');
-      cible.sel = hasard(32); cible.hash = hacher(mdp, cible.sel); cible.v = (cible.v || 0) + 1;   // ferme ses sessions
+      cible.sel = hasard(32); cible.hash = hacher(mdp, cible.sel); cible.v = (cible.v || 0) + 1; delete cible.atelier;   // ferme ses sessions, coupe l'entree directe
       sauverComptes(l);
     } else {
       sauverComptes(l.filter(u => u !== cible));

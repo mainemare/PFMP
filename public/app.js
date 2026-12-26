@@ -31,6 +31,7 @@ const ERR = {
   code_eleve: 'Code d’inscription élève incorrect : demande-le à ton professeur.', code_ddfpt: 'Code DDFPT incorrect.', code_chef: 'Code « chef d’établissement » incorrect.', convention_deja_signee: 'Cette convention a déjà été signée : elle ne peut plus être recréée. Demande à ton professeur référent de l’annuler si elle doit être corrigée.', convention_introuvable: 'Convention introuvable (elle a peut-être été annulée).', convention_indisponible: 'Les conventions ne sont disponibles qu’avec la version Google de l’application.', pas_lecteur: 'Votre compte ne permet pas d’ouvrir cette convention.', classe_autre_referent: 'Cette classe a d’autres professeurs référents : seuls eux (ou le DDFPT) peuvent la modifier.', nom_initiales: 'Pour le nom, indique seulement les 2 premières lettres.', referent_sans_email: 'Ton professeur référent n’a pas encore indiqué son adresse e-mail dans l’application.', pas_de_referent: 'Aucun professeur référent n’est désigné pour ta classe.', envoi_impossible: 'L’e-mail n’a pas pu être envoyé (service de messagerie indisponible).', envoi_indisponible: 'L’envoi par e-mail n’est pas disponible avec ce serveur.', email_invalide: 'Adresse e-mail invalide.', trop_gros: 'Fichier trop volumineux.', trop_essais: 'Trop de tentatives. Réessaie dans quelques minutes.', pas_un_pdf: 'Ce fichier n’est pas un PDF valide.', lba_non_configure: 'La clé de l’API apprentissage n’est pas configurée (LBA_API_KEY).', lba_cle: 'L’API apprentissage refuse la clé : vérifiez LBA_API_KEY.', lba_recherche: 'La recherche des offres en apprentissage a échoué : réessayez plus tard.', ft_non_configure: 'La connexion à France Travail n’est pas configurée (FT_CLIENT_ID et FT_CLIENT_SECRET dans les propriétés du script).', ft_identifiants: 'France Travail refuse les identifiants : vérifiez FT_CLIENT_ID, FT_CLIENT_SECRET et l’abonnement à l’API Offres d’emploi.', ft_recherche: 'La recherche France Travail a échoué : réessayez plus tard.', ft_indisponible: 'L’import France Travail n’est disponible qu’avec la version Google.', lien_expire: 'Ce lien a expiré ou a été annulé.', deja_signe: 'Ce protocole a déjà été signé.', protosig_indisponible: 'La signature à distance n’est disponible qu’avec la version Google de l’application.', mission_indisponible: 'Les ordres de mission ne sont disponibles qu’avec la version Google de l’application.', fichier_indisponible: 'Le dépôt de documents n’est disponible qu’avec la version Google de l’application.',
   creneaux_passes: 'Les dates proposées sont passées ou déjà prises par une autre de vos visites : proposez-en d’autres.', deja_choisi: 'Ce rendez-vous est déjà validé : rechargez la page.',
   agenda_indisponible: 'L’agenda en ligne n’est disponible qu’avec la version Google de l’application.',
+  passe_invalide: 'L’ouverture depuis l’atelier a expiré : reviens dans l’atelier et touche de nouveau l’icône PFMP.', passe_role: 'Ce compte ne correspond pas : un élève ne peut relier qu’un compte élève, un professeur qu’un compte professeur ou DDFPT.',
   non_connecte: 'Session expirée, reconnecte-toi.', introuvable: 'Élément introuvable.',
 };
 const NIV = [
@@ -268,7 +269,7 @@ function entete(prof) {
   }
   return `<header class="top"><div class="logo"><img src="icons/icon-192.png" alt="" class="logo-ico">Queneau PFMP${prof ? (S.user.role === 'ddfpt' ? ' · Console DDFPT' : ' · Console professeur') : ''}</div>
     <nav class="${prof ? '' : 'nav-eleve'}">${typeof nav === 'string' ? nav : nav.map(([v, l, n]) => `<button data-a="aller" data-v="${v}" class="${S.vue === v ? 'actif' : ''}">${l}${n ? `<span class="pastille">${n}</span>` : ''}</button>`).join('')}</nav>
-    <div class="qui"><span>${esc(nomComplet(S.user))}</span><button data-a="deconnexion">Déconnexion</button></div></header>`;
+    <div class="qui">${retourAtelier()}<span>${esc(nomComplet(S.user))}</span><button data-a="deconnexion">Déconnexion</button></div></header>`;
 }
 
 /* ---------- Connexion / inscription ---------- */
@@ -298,8 +299,9 @@ function vueAuth() {
     <label>Identifiant de connexion <span class="doux petit">(ex. prenom.nom)</span><input id="a_id" autocomplete="username"></label>
     <label>Mot de passe <span class="doux petit">(6 caractères minimum)</span><input id="a_pw" type="password" autocomplete="new-password"></label>
     <button class="btn" data-a="inscription">Créer mon compte</button>`;
-  return `<div class="auth"><h1 class="logo-auth"><img src="icons/logo-pfmp.png" alt="Queneau PFMP" width="720" height="242"></h1><p class="doux" style="text-align:center">Suivi des stages : trouver son stage, étape par étape.</p>
-    <div class="carte"><div class="tabs">${tab('connexion', 'Connexion')}${tab('eleve', 'Inscription élève')}${tab('prof', 'Inscription professeur')}${tab('ddfpt', 'Inscription DDFPT')}</div>${corps}</div><div class="zone-installer" style="text-align:center">${blocInstaller()}</div></div>`;
+  const lier = S.lier ? `<div class="alerte info"><b>Première ouverture depuis l’atelier${S.lier.nom ? ' (' + esc(S.lier.nom) + ')' : ''}</b><br>Connexion au compte PFMP à faire une seule fois. Ensuite, l’icône PFMP de l’atelier ouvrira directement ce compte.</div>` : '';
+  return `<div class="auth"><h1 class="logo-auth"><img src="icons/logo-pfmp.png" alt="Queneau PFMP" width="720" height="242"></h1>${lier}<p class="doux" style="text-align:center">Suivi des stages : trouver son stage, étape par étape.</p>
+    <div class="carte"><div class="tabs">${tab('connexion', 'Connexion')}${tab('eleve', 'Inscription élève')}${tab('prof', 'Inscription professeur')}${tab('ddfpt', 'Inscription DDFPT')}</div>${corps}</div><div class="zone-installer" style="text-align:center">${blocInstaller()}</div>${retourAtelier() ? `<p style="text-align:center">${retourAtelier()}</p>` : ''}</div>`;
 }
 A.auth = el => { S.auth = el.dataset.t; render(); };
 // À la connexion, la clé personnelle de l'élève (pour rouvrir sa convention chiffrée) est dérivée de son mot de passe.
@@ -315,6 +317,11 @@ A.inscription = async () => {
 };
 async function ouvrirSession(r) {
   S.token = r.token; localStorage.setItem('stages_token', r.token); S.user = r.user; S.vue = '';
+  if (S.lier) {   // première ouverture depuis l'atelier : relie les deux comptes
+    const l = S.lier; S.lier = null;
+    try { Object.assign(S.user, await api('POST', '/api/liaison/lier', { passe: l.passe })); toast('Compte relié à l’atelier'); }
+    catch (e) { toast(e.message, true); }
+  }
   await charger(); render(); rappelQuotidien();
 }
 async function chargerPublic() {
@@ -809,7 +816,25 @@ setInterval(async () => {
   } catch { /* prochain essai */ }
 }, 60000);
 
+// Ouverture par l'icône PFMP de l'atelier électricité (même site) : laissez-passer déposé dans le navigateur, valable 90 secondes.
+// Il remplace toujours la session en cours : sur un poste partagé, on n'ouvre jamais le compte du camarade précédent.
+(() => {
+  try {
+    const p = localStorage.getItem('pfmp_passe'); if (!p) return;
+    localStorage.removeItem('pfmp_passe'); localStorage.removeItem('stages_token'); S.token = ''; S.passe = p;
+    Object.keys(sessionStorage).filter(k => k.startsWith('stages_kek_')).forEach(k => sessionStorage.removeItem(k));
+    sessionStorage.setItem('pfmp_atelier', '1');
+  } catch { /* stockage indisponible */ }
+})();
+function retourAtelier() { try { return sessionStorage.getItem('pfmp_atelier') ? '<a class="retour-atelier" href="../schema/">← Atelier</a>' : ''; } catch { return ''; } }
 window.addEventListener('DOMContentLoaded', async () => {
+  if (S.passe) {
+    const passe = S.passe; S.passe = '';
+    try {
+      const r = await api('POST', '/api/liaison/entrer', { passe });
+      if (r.token) { S.token = r.token; localStorage.setItem('stages_token', r.token); } else S.lier = { passe: r.lien, nom: r.nom };
+    } catch (e) { toast(e.message, true); }
+  }
   if (S.token) {
     try { S.user = await api('GET', '/api/moi'); await charger(); }
     catch (e) {
@@ -855,13 +880,16 @@ function blocsCompte() {
       <label>Nouveau mot de passe <span class="doux petit">(6 caractères minimum)</span><input id="c_nouveau" type="password" autocomplete="new-password"></label>
       <label>Confirmer le nouveau mot de passe<input id="c_nouveau2" type="password" autocomplete="new-password"></label></div>
     <div class="actions"><button class="btn" data-a="changerMdp">Changer mon mot de passe</button></div>
-    <p class="doux petit">Tes autres appareils connectés seront déconnectés.</p></section>`;
+    <p class="doux petit">Tes autres appareils connectés seront déconnectés.${u.atelier ? ' L’ouverture directe depuis l’atelier sera à refaire une fois.' : ''}</p></section>${u.atelier ? `
+  <section class="carte"><h2>🔗 Atelier électricité</h2><p>L’icône PFMP de l’atelier ouvre ce compte sans mot de passe.</p>
+    <div class="actions"><button class="btn sec" data-a="rompreAtelier">Ne plus relier ce compte</button></div></section>` : ''}`;
 }
 function vueMonCompte() {
   const u = S.user;
   return `<section class="carte"><h2>👤 Mon profil</h2>
     <p><b>${esc(nomComplet(u))}</b> · ${u.role === 'ddfpt' ? 'DDFPT' : 'Professeur'}${u.chef ? ' · signe pour le chef d’établissement' : ''}<br><span class="doux">Identifiant de connexion : <b>${esc(u.identifiant)}</b></span></p></section>${blocsCompte()}`;
 }
+A.rompreAtelier = async () => { Object.assign(S.user, await api('POST', '/api/liaison/rompre')); render(); toast('Compte séparé de l’atelier'); };
 A.sauverCompte = async () => {
   const u = await api('POST', '/api/moi/profil', { email: val('c_email'), tel: $('#c_tel') ? val('c_tel') : '' });
   Object.assign(S.user, u); render(); toast('Enregistré');

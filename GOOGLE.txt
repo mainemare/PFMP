@@ -359,3 +359,11 @@ Limites
   - SMS : apres l'enregistrement, « SMS au tuteur » / « SMS a l'eleve » ouvre l'application SMS du telephone du professeur avec
     le message deja redige (gratuit, rien n'est envoye par le lycee). Le numero de l'eleve n'est jamais conserve.
   Mise en place : mettez a jour Code.gs puis Deployer > Gerer les deploiements > (crayon) > Nouvelle version.
+
+26. OUVERTURE DEPUIS L'ATELIER ELECTRICITE (ICONE PFMP)
+  - L'icone PFMP de l'atelier ouvre le compte sans nouvelle identification. La premiere fois, on se connecte normalement :
+    les deux comptes sont alors relies. « Mon profil » permet de les separer. Un nouveau mot de passe les separe aussi.
+  - La convention reste chiffree avec le mot de passe PFMP : il est toujours demande pour l'ouvrir.
+  Mise en place : mettez a jour Code.gs, executez « cleLiaison » : le journal affiche la cle. Dans le classeur de l'atelier,
+  onglet « Reglages », ajoutez une ligne : clePfmp dans la colonne A, la cle dans la colonne B. Ne donnez cette cle a personne.
+  Puis Deployer > Gerer les deploiements > (crayon) > Nouvelle version.
