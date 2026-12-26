@@ -267,9 +267,9 @@ function entete(prof) {
     const d = S.el, nl = d.prof.conseils.filter(c => !d.etat.conseilsLus.includes(c.id)).length;
     nav = navEleve(d, { accueil: nl, offres: nbOffresEleve(), suivi: relancesDues(d).length, bord: nbBordEnRetard(d) });
   }
-  return `<header class="top"><div class="logo"><img src="icons/icon-192.png" alt="" class="logo-ico">Queneau PFMP${prof ? (S.user.role === 'ddfpt' ? ' · Console DDFPT' : ' · Console professeur') : ''}</div>
+  return `<header class="top">${retourAtelier()}<div class="logo"><img src="icons/icon-192.png" alt="" class="logo-ico">Queneau PFMP${prof ? (S.user.role === 'ddfpt' ? ' · Console DDFPT' : ' · Console professeur') : ''}</div>
     <nav class="${prof ? '' : 'nav-eleve'}">${typeof nav === 'string' ? nav : nav.map(([v, l, n]) => `<button data-a="aller" data-v="${v}" class="${S.vue === v ? 'actif' : ''}">${l}${n ? `<span class="pastille">${n}</span>` : ''}</button>`).join('')}</nav>
-    <div class="qui">${retourAtelier()}<span>${esc(nomComplet(S.user))}</span><button data-a="deconnexion">Déconnexion</button></div></header>`;
+    <div class="qui"><span>${esc(nomComplet(S.user))}</span><button data-a="deconnexion">Déconnexion</button></div></header>`;
 }
 
 /* ---------- Connexion / inscription ---------- */
@@ -826,7 +826,7 @@ setInterval(async () => {
     sessionStorage.setItem('pfmp_atelier', '1');
   } catch { /* stockage indisponible */ }
 })();
-function retourAtelier() { try { return sessionStorage.getItem('pfmp_atelier') ? '<a class="retour-atelier" href="../schema/">← Atelier</a>' : ''; } catch { return ''; } }
+function retourAtelier() { try { return sessionStorage.getItem('pfmp_atelier') ? '<a class="retour-atelier" href="../schema/">← Retour à l’atelier</a>' : ''; } catch { return ''; } }
 window.addEventListener('DOMContentLoaded', async () => {
   if (S.passe) {
     const passe = S.passe; S.passe = '';
