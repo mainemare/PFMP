@@ -826,7 +826,11 @@ setInterval(async () => {
     sessionStorage.setItem('pfmp_atelier', '1');
   } catch { /* stockage indisponible */ }
 })();
-function retourAtelier() { try { return sessionStorage.getItem('pfmp_atelier') ? '<a class="retour-atelier" href="../schema/">← Retour à l’atelier</a>' : ''; } catch { return ''; } }
+// Toujours affiché (élèves et professeurs) ; pour le DDFPT, qui n'utilise pas l'atelier, seulement s'il en vient.
+function retourAtelier() {
+  let vient = false; try { vient = !!sessionStorage.getItem('pfmp_atelier'); } catch { /* */ }
+  return vient || !S.user || S.user.role !== 'ddfpt' ? '<a class="retour-atelier" href="../schema/">← Retour à l’atelier</a>' : '';
+}
 window.addEventListener('DOMContentLoaded', async () => {
   if (S.passe) {
     const passe = S.passe; S.passe = '';
